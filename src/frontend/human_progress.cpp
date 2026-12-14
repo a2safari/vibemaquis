@@ -26,6 +26,12 @@
 namespace vm::frontend {
 namespace {
 
+// The section of a state-averaged group's site rows: past every single root's section, and one
+// per group (by its first root) so that two groups' sweeps get headers of their own.
+std::size_t averaged_section_of(std::size_t nroots, std::size_t first) noexcept {
+    return nroots + first;
+}
+
 constexpr std::string_view dash = "—";
 
 std::string dimensions(const std::vector<std::size_t>& values) {
@@ -144,8 +150,20 @@ void HumanProgress::start() {
          << "  System: " << config_.source_norb << " orb, " << config_.source_nelec << " elec, "
          << "SU2, 2S=" << *opts.sector.spin_twice;
     out_ << ", Irrep=" << opts.sector.irrep << '\n';
-    if (opts.nroots > 1U)
+    if (opts.nroots > 1U && !opts.refinement.empty()) {
+        out_ << "  Method: refinement [";
+        for (std::size_t g = 0U; g < opts.refinement.size(); ++g) {
+            const auto& group = opts.refinement[g];
+            out_ << (g == 0U ? "" : ", ");
+            if (group.first == group.last)
+                out_ << group.first;
+            else
+                out_ << '[' << group.first << ", " << group.last << ']';
+        }
+        out_ << "] of a state-averaged checkpoint, Roots=" << opts.nroots << '\n';
+    } else if (opts.nroots > 1U) {
         out_ << "  Method: " << toml_name(opts.excited_method) << ", Roots=" << opts.nroots << '\n';
+    }
     if (opts.execution.backend == vibemaquis::Backend::CUDA) {
         out_ << "  Compute: CUDA Devices "
              << (opts.execution.gpu_devices.empty() ? std::string("all visible")
@@ -196,8 +214,10 @@ void HumanProgress::site_header(const vibemaquis::UpdateCompleteProgress& update
         const auto nroots = warming_up_ ? warmup_roots_ : config_.opts.nroots;
         if (section_root < nroots)
             out_ << "Root " << section_root << " · ";
-        else
+        else if (warming_up_)
             out_ << "Roots 0–" << nroots - 1U << " · ";
+        else
+            out_ << "Roots " << averaged_roots_.first << "–" << averaged_roots_.second << " · ";
     }
     out_ << (warming_up_ ? "Warm-up sweep " : "Sweep ") << update.sweep_index << " · 0 "
          << (update.direction == vibemaquis::SweepDirection::left_to_right ? "→ " : "← ")
@@ -292,7 +312,10 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
         else if (found != update_rates_.end())
             update_rates_.erase(found);
     }
+    // A refinement's state-averaged group: its rows start at the group's first root.
+    const auto averaged_first = root(context);
     if (const auto* averaged = std::get_if<vibemaquis::StateAvgUpdateCompleteProgress>(&event)) {
+        averaged_roots_ = {averaged_first, averaged_first + averaged->energies.size() - 1U};
         for (std::size_t index = 0U; index < averaged->energies.size(); ++index) {
             vibemaquis::UpdateCompleteProgress completed;
             completed.sweep_index = averaged->sweep_index;
@@ -312,7 +335,8 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
             if (last)
                 completed.phase_wall_seconds = averaged->phase_wall_seconds;
             if (config_.verbosity >= Verbosity::site)
-                site(completed, index, averaged->energies.size(), last);
+                site(completed, averaged_first + index,
+                     averaged_section_of(config_.opts.nroots, averaged_first), last);
         }
     }
     if (config_.verbosity >= Verbosity::site) {
@@ -357,7 +381,7 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
                        .converged = averaged->converged,
                        .stability = index + 1U == averaged->energies.size() ? averaged->stability
                                                                             : std::nullopt},
-                      index);
+                      averaged_first + index);
         }
     }
 }
@@ -491,6 +515,12 @@ void HumanProgress::finish(const vibemaquis::DMRGResult& result, const MemoryMet
             energy_value = energy(*root_result.energy) +
                            (vibemaquis::succeeded(root_result.status) ? "" : " (unconverged)");
         row(indent, "Energy:", energy_value);
+        if (root_result.state_avg_energy) {
+            row(indent, "State-Avg Energy:", energy(*root_result.state_avg_energy));
+            if (root_result.energy)
+                row(indent, "Refinement ΔE:",
+                    scientific(*root_result.energy - *root_result.state_avg_energy));
+        }
         const auto extrapolation_sweeps = static_cast<std::size_t>(
             std::count_if(root_result.sweeps.begin(), root_result.sweeps.end(),
                           [](const auto& sweep) { return sweep.extrapolation; }));

@@ -414,6 +414,18 @@ void apply_configuration_value(ConfigurationValues& values, std::string_view key
     case FieldId::dmrg_weights:
         values.weights = reals();
         break;
+    case FieldId::dmrg_refinement:
+        if (const auto* item = std::get_if<bool>(&value)) {
+            values.refinement_all = *item;
+            values.refinement.reset();
+        } else if (const auto* item = std::get_if<IntegerPairs>(&value)) {
+            values.refinement = *item;
+            values.refinement_all = false;
+        } else {
+            throw type_error("true or an array of roots and [first, last] ranges, e.g. "
+                             "[0, [1, 2]]");
+        }
+        break;
     case FieldId::measure_rdm1:
         values.measure_rdm1 = boolean();
         break;
@@ -786,6 +798,16 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
                     throw ConfigurationError(
                         "dmrg.roots.weights must be finite and positive: got " +
                         vm::base::text(weight));
+        }
+        if (values.refinement_all)
+            request.refinement = vibemaquis::state_specific_refinement(request.nroots);
+        if (values.refinement) {
+            if (values.refinement->empty())
+                throw ConfigurationError("dmrg.roots.refinement must be true or name every root: "
+                                         "got an empty array");
+            for (const auto& [first, last] : *values.refinement)
+                request.refinement.push_back({as_size(first, "dmrg.roots.refinement", false),
+                                              as_size(last, "dmrg.roots.refinement", false)});
         }
         request.extrapolate.automatic = values.extrapolate_auto;
         if (values.extrapolate_bond_dims && values.extrapolate_bond_dims->empty())

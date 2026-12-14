@@ -108,6 +108,17 @@ enum class InitMethod {
     ci_deas ///< Entropy-prioritized CI environments during the first directional sweep.
 };
 
+/** @brief Consecutive roots, zero-based and inclusive, refined together. */
+struct RefinementGroup {
+    std::size_t first = 0U; ///< Lowest root of the group.
+    std::size_t last = 0U;  ///< Highest root of the group; equal to first for one root.
+    friend bool operator==(const RefinementGroup&, const RefinementGroup&) = default;
+};
+
+/** @brief One-root groups for each of `nroots` roots: every root refined on its own. */
+[[nodiscard]] VIBEMAQUIS_API std::vector<RefinementGroup>
+state_specific_refinement(std::size_t nroots);
+
 /** @brief Algorithm used to optimize one or more roots. */
 enum class MultiRootMethod : std::uint8_t {
     sequential, ///< Optimize roots sequentially with constraints on earlier roots.
@@ -266,8 +277,15 @@ struct DMRGOpts {
     std::size_t nroots = 1U;
     /// Multi-root algorithm: state averaging by default, projected sequential roots on request.
     MultiRootMethod excited_method = MultiRootMethod::state_avg;
-    /// State-average weights; empty requests equal weights.
+    /// State-average weights; empty requests equal weights. With refinement, a state-averaged
+    /// group uses its own entries, renormalized.
     std::vector<double> weights;
+    /// Refinement of a state-averaged checkpoint (init_method == InitMethod::chkp, a
+    /// StateAvg checkpoint of nroots roots): the groups, in root order, that cover roots 0 to
+    /// nroots - 1. Each group is optimized from its roots in the checkpoint, orthogonal to the
+    /// roots of every earlier group: a one-root group alone, a larger group state-averaged.
+    /// Empty: no refinement. The result reports its roots as MultiRootMethod::sequential.
+    std::vector<RefinementGroup> refinement;
     /// Restart and checkpoint-output configuration.
     ChkpOpts chkp;
     /// Energy extrapolation in the discarded weight after the ground state converges; off by
@@ -916,6 +934,10 @@ struct RootResult {
     std::optional<std::size_t> instabilities;
     /// Energy extrapolation, when requested.
     std::optional<Extrapolation> extrapolation;
+    /// In a refinement: the zero-based group that refined this root.
+    std::optional<std::size_t> refinement_group;
+    /// In a refinement: the root's energy in the state-averaged checkpoint it started from.
+    std::optional<double> state_avg_energy;
     /// Wall-clock time spent solving this root, in seconds.
     double wall_seconds = 0.0;
 };
@@ -1038,7 +1060,8 @@ enum class WarningKind : std::uint8_t {
     energy_increase,
     extrapolation,
     experimental_method,
-    restart
+    restart,
+    refinement
 };
 
 /** @brief A categorized diagnostic with a human-readable message. */

@@ -154,6 +154,9 @@ TEST_CASE("frontend descriptor table is invariant-complete and dispatcher-covere
         case ValueCategory::integer_pairs:
             value = vm::frontend::IntegerPairs{{1, 2}};
             break;
+        case ValueCategory::root_groups:
+            value = vm::frontend::IntegerPairs{{0, 1}};
+            break;
         case ValueCategory::table:
             FAIL("table descriptor reached dispatcher coverage");
         }
@@ -169,6 +172,7 @@ TEST_CASE("frontend descriptor table is invariant-complete and dispatcher-covere
                                                       "dmrg.init",
                                                       "dmrg.init.warmup",
                                                       "dmrg.roots",
+                                                      "dmrg.roots.refinement",
                                                       "dmrg.execution",
                                                       "dmrg.execution.scratch_dir",
                                                       "dmrg.extrapolation",
@@ -1504,5 +1508,51 @@ TEST_CASE("frontend resolves checkpoint initialization root zero",
     const auto json = vm::frontend::resolved_configuration_to_json(resolved);
     REQUIRE(json.find("\"method\":\"chkp\"") != std::string::npos);
     REQUIRE(json.find("\"chkp_root\":0") != std::string::npos);
+    std::filesystem::remove(checkpoint);
+}
+
+TEST_CASE("frontend reads refinement groups as roots, ranges or true",
+          "[frontend][configuration][refinement]") {
+    using Catch::Matchers::ContainsSubstring;
+    // Resolution needs the checkpoint to exist, not to be read.
+    const auto checkpoint = write_file("", ".h5");
+    const auto toml = [&](std::string_view refinement) {
+        return "[input]\nfcidump = \"" + (data / "tiny_c1_four_roots.fcidump").generic_string() +
+               "\"\n[dmrg.init]\nmethod = \"chkp\"\nchkp = \"" + checkpoint.generic_string() +
+               "\"\n[dmrg.roots]\ncount = 4\nrefinement = " + std::string(refinement) + "\n";
+    };
+    const auto resolve = [](const std::string& contents) {
+        const auto path = write_file(contents);
+        try {
+            auto resolved = vm::frontend::resolve_configuration(
+                path, vm::frontend::parse_toml_configuration(path));
+            std::filesystem::remove(path);
+            return resolved;
+        } catch (...) {
+            std::filesystem::remove(path);
+            throw;
+        }
+    };
+    using Groups = std::vector<vibemaquis::RefinementGroup>;
+    REQUIRE(resolve(toml("[0, [1, 2], 3]")).opts.refinement ==
+            Groups{{0U, 0U}, {1U, 2U}, {3U, 3U}});
+    REQUIRE(resolve(toml("true")).opts.refinement ==
+            Groups{{0U, 0U}, {1U, 1U}, {2U, 2U}, {3U, 3U}});
+    REQUIRE(resolve(toml("false")).opts.refinement.empty());
+    REQUIRE_THROWS_WITH(resolve(toml("[0, [1], 2]")),
+                        ContainsSubstring("must contain only roots and [first, last] ranges"));
+    REQUIRE_THROWS_WITH(resolve(toml("[0, [1, 2.5], 3]")),
+                        ContainsSubstring("must contain only roots and [first, last] ranges"));
+    REQUIRE_THROWS_WITH(resolve(toml("\"all\"")), ContainsSubstring("dmrg.roots.refinement"));
+    REQUIRE_THROWS_WITH(resolve(toml("[]")), ContainsSubstring("got an empty array"));
+    REQUIRE_THROWS_WITH(resolve(toml("[-1, [0, 3]]")), ContainsSubstring("dmrg.roots.refinement"));
+    REQUIRE_THROWS_WITH(resolve(toml("[0, [2, 3]]")),
+                        ContainsSubstring("group 1 of [0, [2, 3]] should start at root 1"));
+    REQUIRE_THROWS_WITH(resolve(toml("[[0, 2]]")), ContainsSubstring("ends at root 2"));
+    // Without checkpoint initialization there is nothing to refine.
+    const auto fresh = "[input]\nfcidump = \"" +
+                       (data / "tiny_c1_four_roots.fcidump").generic_string() +
+                       "\"\n[dmrg.roots]\ncount = 4\nrefinement = true\n";
+    REQUIRE_THROWS_WITH(resolve(fresh), ContainsSubstring("requires dmrg.init.method = \"chkp\""));
     std::filesystem::remove(checkpoint);
 }

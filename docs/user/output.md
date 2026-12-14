@@ -223,6 +223,7 @@ below. Initialization is nested under `init`, including `init.warmup`; other con
 | `init.warmup.roots`, `init.warmup.sweeps`, `init.warmup.bond_dim` | `dmrg.init.warmup.roots`, `dmrg.init.warmup.sweeps`, `dmrg.init.warmup.bond_dim` | Warm-up request, even when disabled/skipped; omitted cap uses the first maximum bond dimension. |
 | `nroots`, `excited_method`, `weights` | `dmrg.roots.count`, `dmrg.roots.method`, `dmrg.roots.weights` | Root count, resolved method and requested weights. Empty `weights` requests equal StateAvg weights; top-level `weights` contains the normalized weights used. |
 | `backend`, `cpu_threads`, `gpu_devices`, `max_memory`, `scratch_dir` | `dmrg.execution.backend`, `dmrg.execution.cpu_threads`, `dmrg.execution.gpu_devices`, `dmrg.execution.max_memory`, `dmrg.execution.scratch_dir` | Backend, resolved host lanes, requested GPU selection, host budget in decimal MB ($10^6$ bytes) and the absolute scratch directory (`null` when unset). Empty `gpu_devices` means all visible CUDA devices. |
+| `refinement` | `dmrg.roots.refinement` | The refinement groups as `[first, last]` pairs (a root refined alone has `first == last`), or `null` without refinement. |
 | `extrapolate` | `dmrg.extrapolation.bond_dims` | `"auto"`, explicit descending bond caps, or `null` when disabled. |
 
 | Object/fields | Meaning and resolution notes |
@@ -254,6 +255,7 @@ survive a later failure even when no wavefunction is published.
 | `physical_h_napplies`, `independent_residual_napplies` | Physical-H application count and applications used for independent residual checks. The latter is diagnostic work included in physical-H work, not an extra count to add. |
 | `local_niterations` | Total reported local eigensolver iterations, or `null`. State-average shared iteration/apply work is charged to root 0; per-root residual checks are still recorded. |
 | `instabilities` | Total bonds where stability probes found a lower state; `null` without that check. |
+| `refinement_group`, `state_avg_energy` | With [`dmrg.roots.refinement`](input.md#dmrg-roots): the zero-based group that refined the root and the root's energy in the state-averaged checkpoint it started from; `null` otherwise. |
 | `wall_seconds` | Time solving this root; shared state-average root times overlap, so do not sum them as run time. |
 | `sweeps`, `updates`, `extrapolation` | Sweep history, bond-update history and optional fit record, described below. |
 

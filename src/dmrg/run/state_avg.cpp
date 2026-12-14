@@ -6,6 +6,7 @@
 #include "dmrg/roots/root_publication.hpp"
 #include "dmrg/run/multi_root_engine.hpp"
 #include "dmrg/run/preflight.hpp"
+#include "dmrg/run/root_projections.hpp"
 #include "dmrg/run/su2_sweep_driver.hpp"
 #include "dmrg/run/transition.hpp"
 #include "dmrg/runtime/progress_event.hpp"
@@ -75,12 +76,20 @@ public:
     StateAvgLocalStrategy(std::span<MpsTensor> common, std::vector<MpsTensor>& centers,
                           std::vector<TwoSiteTensor>& initial_pairs,
                           std::span<const double> weights, std::span<const LocalAlgebra> algebra,
-                          bool restarted, std::size_t sweep_origin)
+                          bool restarted, std::size_t sweep_origin,
+                          dmrg_detail::Su2RootProjections* projections)
         : common_(common), centers_(centers), initial_pairs_(initial_pairs), weights_(weights),
           algebra_(algebra), restarted_(restarted), sweep_origin_(sweep_origin),
-          endpoint_energies_(weights.size()) {}
-    bool supports_stability() const override { return true; }
+          projections_(projections), endpoint_energies_(weights.size()) {}
+    // The stability probe is orthogonal to the roots only, not to projected references.
+    bool supports_stability() const override { return projections_ == nullptr; }
+    std::vector<std::vector<double>> constraints(const Su2PairCoupledBasis& basis) override {
+        if (projections_ == nullptr)
+            return {};
+        return projections_->vectors(first_, common_, basis);
+    }
     const TwoSiteTensor& merge(std::size_t sweep, std::size_t first, bool rightward) override {
+        first_ = first;
         pairs_.clear();
         pairs_.reserve(weights_.size());
         const bool fresh = !restarted_ && sweep == 0U && first == 0U;
@@ -150,7 +159,10 @@ public:
             endpoint_energies_[root] = value.expectation / value.norm_squared;
         }
     }
-    void advanced(std::size_t, bool) override {}
+    void advanced(std::size_t first, bool rightward) override {
+        if (projections_ != nullptr)
+            projections_->advanced(first, rightward, common_);
+    }
     void finish_update() override {
         pairs_.clear();
         solutions_.clear();
@@ -221,6 +233,8 @@ private:
     std::span<const LocalAlgebra> algebra_;
     bool restarted_;
     std::size_t sweep_origin_;
+    dmrg_detail::Su2RootProjections* projections_;
+    std::size_t first_ = 0U;
     std::vector<double> endpoint_energies_;
     std::vector<TwoSiteTensor> pairs_, solutions_;
     StateAvgSplitResult split_;
@@ -231,7 +245,8 @@ private:
 void dmrg_detail::solve_state_avg(const Su2PreparedDMRG& prepared, const DMRGOpts& opts,
                                   RootSetControl& root_control, RunContext execution,
                                   DMRGResult& output, bool warmup,
-                                  std::optional<std::size_t> initial_bond_dim) {
+                                  std::optional<std::size_t> initial_bond_dim,
+                                  std::span<const std::span<const MpsTensor>> references) {
     const auto started = root_control.started();
     auto& runtime = *execution.chkp;
     auto* phase_timing = execution.phase_timing;
@@ -307,9 +322,15 @@ void dmrg_detail::solve_state_avg(const Su2PreparedDMRG& prepared, const DMRGOpt
     preflight.start(plan, prepared.irreps(), prepared.terms(), executor->nlanes());
     // A restart that converged or used its sweeps needs no boundaries.
     std::optional<dmrg_detail::Su2SweepRoute> route;
-    if ((restart == nullptr || !restart->converged) && first_sweep < opts.max_sweeps)
+    std::optional<dmrg_detail::Su2RootProjections> projections;
+    if ((restart == nullptr || !restart->converged) && first_sweep < opts.max_sweeps) {
+        const bool first_rightward = dmrg_detail::sweep_rightward(first_sweep, sweep_origin);
         route.emplace(common, plan, prepared.irreps(), prepared.terms(), executor, opts, execution,
-                      dmrg_detail::sweep_rightward(first_sweep, sweep_origin));
+                      first_rightward);
+        if (!references.empty())
+            projections.emplace(route->sweep().engine(), references, common, algebra,
+                                prepared.irreps(), first_rightward);
+    }
 
     output.roots.resize(nroots);
     for (std::size_t root = 0U; root < nroots; ++root) {
@@ -359,11 +380,14 @@ void dmrg_detail::solve_state_avg(const Su2PreparedDMRG& prepared, const DMRGOpt
                                           : SweepDirection::left_to_right;
         sweep_state.stability = restart->stability;
     }
-    if (opts.stability_check)
+    // The check is not run with projections (StateAvgLocalStrategy::supports_stability), and an
+    // unchecked root reports no count.
+    if (opts.stability_check && references.empty())
         for (auto& root : output.roots)
             root.instabilities = sweep_state.stability.instabilities;
     StateAvgLocalStrategy local(common, centers, initial_pairs, weights, algebra,
-                                restart != nullptr, sweep_origin);
+                                restart != nullptr, sweep_origin,
+                                projections ? &*projections : nullptr);
     dmrg_detail::SweepDriver{.prepared = prepared,
                              .opts = opts,
                              .progress = root_control,

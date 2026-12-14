@@ -73,6 +73,8 @@ private:
     bool extrapolating_ = false;
     bool warming_up_ = false;
     std::size_t warmup_roots_ = 0U;
+    // The first and last root of the state-averaged rows being printed.
+    std::pair<std::size_t, std::size_t> averaged_roots_{0U, 0U};
 };
 
 } // namespace vm::frontend

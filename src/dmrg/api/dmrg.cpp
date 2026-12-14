@@ -128,6 +128,37 @@ std::vector<double> validate(const DMRGOpts& opts, MultiRootMethod method) {
     return {};
 }
 
+// Roots closer than this in the state-averaged checkpoint count as degenerate (Eh).
+constexpr double refinement_degeneracy_tolerance = 1.0e-6;
+
+// A refinement's root order, and degenerate roots split between groups.
+void refinement_warnings(const DMRGResult& result, std::vector<RunWarning>& warnings) {
+    const auto& roots = result.roots;
+    for (std::size_t root = 1U; root < roots.size(); ++root) {
+        const auto& lower = roots[root - 1U];
+        const auto& upper = roots[root];
+        if (lower.energy && upper.energy && *upper.energy + 1.0e-9 < *lower.energy)
+            warnings.emplace_back(WarningKind::refinement,
+                                  "refined root " + std::to_string(root) +
+                                      " (E = " + vm::base::text(*upper.energy) +
+                                      ") ends below root " + std::to_string(root - 1U) +
+                                      " (E = " + vm::base::text(*lower.energy) +
+                                      "); refine them in one range or check the earlier root");
+        if (lower.refinement_group && upper.refinement_group &&
+            *lower.refinement_group != *upper.refinement_group && lower.state_avg_energy &&
+            upper.state_avg_energy &&
+            std::abs(*upper.state_avg_energy - *lower.state_avg_energy) <
+                refinement_degeneracy_tolerance)
+            warnings.emplace_back(
+                WarningKind::refinement,
+                "roots " + std::to_string(root - 1U) + " and " + std::to_string(root) +
+                    " are degenerate in the state-averaged checkpoint (ΔE = " +
+                    vm::base::text(std::abs(*upper.state_avg_energy - *lower.state_avg_energy)) +
+                    " Eh) but are refined in different groups; refine them in one range [" +
+                    std::to_string(root - 1U) + ", " + std::to_string(root) + "]");
+    }
+}
+
 // Notes on results to treat with care: what stopped or limited the run, and what to change.
 std::vector<RunWarning> run_warnings(const DMRGOpts& opts, const DMRGResult& result) {
     const auto scientific = [](double value) {
@@ -137,6 +168,8 @@ std::vector<RunWarning> run_warnings(const DMRGOpts& opts, const DMRGResult& res
     };
     const auto noise_sweeps = dmrg_detail::noise_sweeps(opts.noise);
     std::vector<RunWarning> warnings;
+    if (!opts.refinement.empty())
+        refinement_warnings(result, warnings);
     if (opts.nroots > 1U && opts.excited_method == MultiRootMethod::sequential)
         warnings.emplace_back(WarningKind::experimental_method,
                               "excited_method \"sequential\" is experimental: roots can come out "
@@ -262,6 +295,14 @@ void clear_wavefunctions(DMRGResult& result) noexcept {
 
 } // namespace
 
+std::vector<RefinementGroup> state_specific_refinement(std::size_t nroots) {
+    std::vector<RefinementGroup> groups;
+    groups.reserve(nroots);
+    for (std::size_t root = 0U; root < nroots; ++root)
+        groups.push_back({root, root});
+    return groups;
+}
+
 std::string_view to_string(Sym symmetry) noexcept {
     switch (symmetry) {
     case Sym::su2:
@@ -306,6 +347,8 @@ std::string_view to_string(WarningKind kind) noexcept {
         return "experimental_method";
     case WarningKind::restart:
         return "restart";
+    case WarningKind::refinement:
+        return "refinement";
     }
     return "unknown";
 }
@@ -579,7 +622,9 @@ DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
                 runtime.sweep_origin = opts.warmup_sweeps % 2U;
                 context.initial_state = &*initial;
             }
-            if (output.excited_method == MultiRootMethod::sequential) {
+            if (!opts.refinement.empty()) {
+                dmrg_detail::solve_refinement(prepared, opts, root_control, context, output);
+            } else if (output.excited_method == MultiRootMethod::sequential) {
                 dmrg_detail::solve_sequential(prepared, opts, root_control, context, output);
             } else {
                 if (output.weights.empty())

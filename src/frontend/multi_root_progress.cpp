@@ -11,6 +11,11 @@ using vibemaquis::ProgressStage;
 MultiRootProgressNormalizer::MultiRootProgressNormalizer(vibemaquis::MultiRootMethod method)
     : state_avg_(method == vibemaquis::MultiRootMethod::state_avg) {}
 
+MultiRootProgressNormalizer::MultiRootProgressNormalizer(const vibemaquis::DMRGOpts& opts)
+    : MultiRootProgressNormalizer(
+          opts.refinement.empty() ? opts.excited_method : vibemaquis::MultiRootMethod::sequential) {
+}
+
 vibemaquis::ProgressContext
 MultiRootProgressNormalizer::normalize(const vibemaquis::ProgressEvent& event) {
     const auto stage = vibemaquis::progress_stage(event);

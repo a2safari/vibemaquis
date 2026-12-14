@@ -60,6 +60,7 @@ set(_vm_vibemaquis_test_sources
     dmrg/tensor/test_vibemaquis_two_site.cpp
     dmrg/run/test_vibemaquis_dmrg_input.cpp
     dmrg/run/test_vibemaquis_transition.cpp
+    dmrg/run/test_vibemaquis_refinement.cpp
     io/test_vibemaquis_integral_input.cpp
     io/test_vibemaquis_chkp.cpp
     dmrg/runtime/test_vibemaquis_execution_guard.cpp

@@ -61,6 +61,9 @@ struct ConfigurationValues {
     std::optional<std::int64_t> nroots;
     std::optional<std::string> excited_method;
     std::optional<std::vector<double>> weights;
+    // dmrg.roots.refinement: true (every root alone) or [first, last] groups.
+    bool refinement_all = false;
+    std::optional<std::vector<std::array<std::int64_t, 2>>> refinement;
     // dmrg.extrapolation.bond_dims: "auto" or explicit bond dims.
     bool extrapolate_auto = false;
     std::optional<std::vector<std::int64_t>> extrapolate_bond_dims;

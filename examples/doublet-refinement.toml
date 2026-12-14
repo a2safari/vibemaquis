@@ -1,0 +1,29 @@
+# Step 2 of 2: refine the state-averaged roots of doublet-state-avg.toml (run it first).
+#
+# Roots are zero-based. The degenerate pair 0 and 1 is refined state-averaged as one range,
+# [0, 1]; root 2 is refined state-specifically in the orthogonal complement of the pair.
+# Splitting a degenerate pair between groups is allowed but warned about: a state-specific
+# root has no unique solution inside a degenerate pair.
+#
+# Expect roots 0 and 1 at -18266.341399 Eh (any orthonormal basis of the 22u/u22 plane) and
+# root 2 at -18266.338960 Eh (2u2).
+[input]
+fcidump = "../tests/data/refinement/cas3_5_doublet.fcidump"
+
+[system]
+spin_twice = 1
+
+[dmrg.init]
+method = "chkp"
+chkp = "doublet-state-avg.h5"
+
+[dmrg.roots]
+count = 3
+refinement = [[0, 1], 2]
+
+[dmrg.bond_dims]
+max = [16]
+
+[output]
+chkp = "doublet-refinement.h5"
+

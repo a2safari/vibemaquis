@@ -52,6 +52,7 @@ class WarningKind(Enum):
     EXTRAPOLATION = ...
     EXPERIMENTAL_METHOD = ...
     RESTART = ...
+    REFINEMENT = ...
 
     def __str__(self) -> str: ...
 
@@ -200,6 +201,7 @@ class DMRGOpts:
         restart: str | PathLike[str] | None = None,
         chkp: str | PathLike[str] | None = None,
         extrapolate: str | Iterable[int] | None = None,
+        refinement: bool | Iterable[int | tuple[int, int]] | None = None,
     ) -> None:
         """Create direct-run options; cross-field validation occurs during run().
 
@@ -309,6 +311,11 @@ class DMRGOpts:
     @property
     def weights(self) -> tuple[float, ...]:
         """State-average weights; empty requests equal weights."""
+        ...
+    @property
+    def refinement(self) -> tuple[int | tuple[int, int], ...] | None:
+        """Refinement groups of a state-averaged checkpoint: zero-based roots refined alone and
+        (first, last) ranges refined state-averaged, or None when off."""
         ...
     @property
     def restart(self) -> str | None:
@@ -733,6 +740,14 @@ class RootResult:
     @property
     def extrapolation(self) -> Extrapolation | None:
         """Energy extrapolation, when requested."""
+        ...
+    @property
+    def refinement_group(self) -> int | None:
+        """In a refinement: the zero-based group that refined this root; None otherwise."""
+        ...
+    @property
+    def state_avg_energy(self) -> float | None:
+        """In a refinement: the root's energy in the state-averaged checkpoint; None otherwise."""
         ...
     @property
     def wall_seconds(self) -> float:

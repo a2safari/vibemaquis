@@ -307,7 +307,7 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
 
         std::unique_ptr<MultiRootProgressNormalizer> normalizer;
         if (config.opts.nroots > 1U)
-            normalizer = std::make_unique<MultiRootProgressNormalizer>(config.opts.excited_method);
+            normalizer = std::make_unique<MultiRootProgressNormalizer>(config.opts);
         HumanProgress human(config, human_progress);
         {
             OperationRegion output_region(OperationPhase::progress_output);

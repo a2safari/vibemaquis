@@ -126,12 +126,17 @@ run_su2_orthogonal_root_impl(const dmrg_detail::Su2PreparedDMRG& prepared, const
                 (restart->roots ? "continues root " + vm::base::text(restart->roots->active_root)
                                 : std::string("has no root-set record")));
         const std::size_t first_sweep = restart == nullptr ? 0U : restart->next_sweep;
+        // A given initial state (a refinement's root) has its centre at site 0, as the first
+        // sweep runs left to right.
         auto sites =
-            restart == nullptr
-                ? initialize_canonical_mps(physical, prepared.target(), opts.max_bond_dims.front(),
+            restart != nullptr
+                ? std::move(std::get<dmrg_detail::Su2RetainedState>(restart->capture.state).sites)
+            : execution.initial_state != nullptr
+                ? std::move(
+                      std::get<dmrg_detail::Su2RetainedState>(execution.initial_state->state).sites)
+                : initialize_canonical_mps(physical, prepared.target(), opts.max_bond_dims.front(),
                                            0U, execution.seed, prepared.init_occ(),
-                                           prepared.topology())
-                : std::move(std::get<dmrg_detail::Su2RetainedState>(restart->capture.state).sites);
+                                           prepared.topology());
 
         const double mps_seconds =
             std::chrono::duration<double>(Clock::now() - setup_started).count();

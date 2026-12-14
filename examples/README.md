@@ -14,6 +14,7 @@ TOML inputs run with the command-line tool, for example `vibemaquis examples/ch2
 | [`benzene_excited_states.py`](benzene_excited_states.py) | The three lowest singlet states of benzene |
 | [`polyene_orbital_order.py`](polyene_orbital_order.py) | Orbital ordering for a polyene (the figure in the docs) |
 | [`polyene_active_space.py`](polyene_active_space.py) | Automatic active-space selection from orbital entropies |
+| [`doublet-state-avg.toml`](doublet-state-avg.toml), then [`doublet-refinement.toml`](doublet-refinement.toml) | Refining a state-averaged run: a degenerate pair refined together, the next root on its own |
 
 Most integral files come from [`benchmarks/accuracy`](../benchmarks/README.md#accuracy). The polyene ones
 come from the docs figures.
