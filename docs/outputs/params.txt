@@ -42,6 +42,8 @@
   measure.trdm3                           integer pairs  absent                Independent [bra, ket] pairs for trdm3.
   measure.trdm3_fock                      integer pairs  absent                Independent [bra, ket] pairs for trdm3_fock.
   measure.bond_dim                        integer        absent                SVD compression cap for selected high-rank measurements.
+  measure.csf_coefficients                string array   absent                CSFs whose CI coefficients are reported for measure.roots.
+  measure.csf_file                        string         absent                Text file of CSFs whose CI coefficients are reported for measure.roots.
   output.verbosity                        string         "sweep"               Progress reporting level.
   output.chkp                             string         absent                Checkpoint output destination.
   output.measure                          string         absent                Unified HDF5 measurement output destination.

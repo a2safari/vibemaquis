@@ -742,6 +742,32 @@ struct RDM3Fock {
                                             const Execution& execution = {});
 
 /**
+ * @brief Return the CI coefficients <CSF|wf> / sqrt(<wf|wf>) of configuration state functions.
+ *
+ * Each CSF is a step vector with one character per MPS site, in the WF's site order
+ * (orbital_order(), the input FCIDUMP order unless the run reordered the orbitals): `0` empty,
+ * `u` singly occupied coupling the running spin up by 1/2, `d` coupling it down by 1/2, and
+ * `2` doubly occupied (e.g. `"22ud00"`). Coefficients are in the Condon-Shortley convention
+ * of the symmetric group approach: genealogical coupling in orbital order with Condon-Shortley
+ * Clebsch-Gordan coefficients. They are not UGA (Shavitt GUGA) coefficients, which OpenMolcas
+ * prints; docs/user/features.md ("CSF coefficients") gives the sign that converts them. A CSF
+ * is a bond-dimension-one MPS, so its overlap is one block of the wavefunction per site,
+ * contracted on the host in O(sum of m_left * m_right) without padding or planning; CSFs that
+ * share a prefix share its contraction.
+ *
+ * A CSF depends on the order in which its orbitals are coupled. For a reordered WF (Fiedler or
+ * an explicit permutation) the step vectors are read in site order and nothing is recoupled,
+ * so the coefficients belong to the reordered CSF basis: they are not comparable with those of
+ * a solver in the input order, such as exact diagonalization, except for closed-shell CSFs.
+ * @throws std::invalid_argument for a CSF that is malformed, repeated, or outside the WF's
+ *         target sector (electron count, spin or irrep, so a symmetry-forbidden CSF is an error),
+ *         and for a WF whose norm is zero or not finite.
+ * @throws std::exception for invalid state, contention, allocation or contraction failure.
+ */
+[[nodiscard]] VIBEMAQUIS_API std::vector<double>
+csf_coefficients(const WF& wf, std::span<const std::string> csfs);
+
+/**
  * @brief Measure dense spin-traced spatial transition 1- and 2-RDMs <bra|...|ket>.
  *
  * `rdm1[p,q] = sum_s <bra| p+_s q_s |ket>` and `rdm2[p,q,r,s] = sum <bra| p+ r+ s q |ket>`,

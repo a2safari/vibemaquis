@@ -323,6 +323,57 @@ Bond $i$ separates sites $0..i$ from the rest, in site order (`ket.orbital_order
 See the [definitions](python.md#bond-dimensions-and-spectra) and the
 [measurement API](../api/measurements.md#overlap).
 
+(csf-coefficients)=
+### CSF coefficients
+
+The CI coefficient $c = \langle \mathrm{CSF} | \Psi \rangle / \lVert \Psi \rVert$ of a
+configuration state function, given as a step vector (`0`, `u`, `d`, `2`) in the MPS site
+order: the FCIDUMP order unless the orbitals were [reordered](#csf-reordered). Each CSF is a
+bond-dimension-one SU(2) MPS overlapped with the state:
+
+```toml
+[measure]
+csf_coefficients = ["uuuuuuddd", "uuuduuddu"]
+```
+
+```python
+c = vm.csf_coefficients(result.roots[0].wf, ["uuuuuuddd", "uuuduuddu"])
+```
+
+**Phase convention.** The MPS CSF is the genealogical (Yamanouchi-Kotani) state: orbitals are
+coupled in order with Condon-Shortley Clebsch-Gordan coefficients, each appended to the right
+of the creation string, alpha before beta within an orbital. This is *not* the unitary group
+approach (UGA, Gelfand-Tsetlin, Shavitt GUGA) convention that OpenMolcas prints, with either
+its Split-GUGA or LUCIA solver. A UGA coefficient converts to the coefficient VibeMaquis reports
+by
+
+$$
+c_\mathrm{CS} = (-1)^{\,n_d + 2\sum_{k \in \theta_{23}} S_{k-1}}\; c_\mathrm{UGA},
+$$
+
+where $n_d$ is the number of `d` steps (step value 2), $\theta_{23}$ the set of orbitals $k$
+with a `d` or `2` step, and $S_{k-1}$ the spin coupled over the orbitals before $k$. The two
+factors are Paldus's $(-1)^{N_2}$ and Drake and Schlesinger's $(-1)^{D}$ relating the
+Yamanouchi-Kotani and Gelfand-Tsetlin phases; the overall sign of each root is arbitrary. For
+`u2du0d`, $n_d = 2$ and $2(S_1 + S_2 + S_5) = 3$, so the two conventions differ by $-1$.
+OpenMolcas CI vectors of N₂ CAS(6,6) and a Mn₃O₄ CAS(9,9) quartet reproduce with this rule.
+
+(csf-reordered)=
+**Reordered orbitals.** A CSF depends on the order in which its orbitals are coupled. Step
+vectors are read in the site order of the MPS, which is the FCIDUMP order unless the run
+reordered the orbitals (Fiedler, an explicit `system.orbital_order`, or the order of a
+checkpoint it started from). Nothing is recoupled: for a reordered MPS the coefficients belong
+to the reordered CSF basis, with step $j$ on the orbital at site $j$. They are not comparable
+with a solver in FCIDUMP order, such as exact diagonalization in OpenMolcas, unless that solver
+uses the same order. The console and the result YAML then carry a warning with the order
+(`orbital_order`, `warning`). To compare with an FCIDUMP-order reference, optimize in the input
+order.
+
+A typical workflow restarts a finished calculation with `input.restart` and the CSF list,
+keeping its `system.orbital_order`. A CSF is a bond-dimension-one MPS, so each coefficient
+takes one block of the state per site (CSFs with a common prefix share it), on the host: far
+cheaper than a sweep, even for thousands of CSFs.
+
 ### CASPT2 Densities
 
 Measure the 3-RDM and the 4-RDM contracted with a diagonal Fock matrix:

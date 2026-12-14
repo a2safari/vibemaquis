@@ -187,6 +187,14 @@ std::string resolved_configuration_to_json(const ResolvedConfiguration& config) 
         out << *config.measure_bond_dim;
     else
         out << "null";
+    out << ",\"csf_coefficients\":[";
+    for (std::size_t i = 0; i < config.measure_csfs.size(); ++i)
+        out << (i == 0U ? "" : ",") << json_quote(config.measure_csfs[i]);
+    out << "],\"csf_file\":";
+    if (config.measure_csf_file)
+        out << json_quote(config.measure_csf_file->string());
+    else
+        out << "null";
     out << '}';
     output(out, config);
     return out.str();

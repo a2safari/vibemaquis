@@ -4,6 +4,7 @@
 
 #include "dmrg/api/application.hpp"
 #include "dmrg/hamiltonian/model.hpp"
+#include "dmrg/tensor/csf_mps.hpp"
 #include "dmrg/tensor/mps.hpp"
 #include "execution/task_executor.hpp"
 #include "frontend/frontend_schema.hpp"
@@ -75,6 +76,52 @@ std::filesystem::path relative_to(const std::filesystem::path& base, const std::
     validate_path_input(value, field);
     const std::filesystem::path path(value);
     return absolute_normal(path.is_absolute() ? path : base / path);
+}
+
+// FCIDUMP irreps (ORBSYM, ISYM) are numbered 1-8; point groups 0-7. These mirror the run's
+// target and orbital irreps (dmrg_detail::target_point_group), whose header lies behind the API
+// facade the frontend is kept to.
+vibemaquis::PG input_point_group(int irrep) {
+    return vibemaquis::PG{static_cast<unsigned>(irrep - 1)};
+}
+
+vibemaquis::PG target_point_group(const vibemaquis::Su2Sector& sector) {
+    return input_point_group(sector.irrep);
+}
+
+// The orbitals' point groups in input order; all trivial without ORBSYM.
+std::vector<vibemaquis::PG> orbital_point_groups(const vibemaquis::FcidumpData& source) {
+    std::vector<vibemaquis::PG> irreps(source.norb, vibemaquis::PG{0});
+    if (!source.orbsym.empty())
+        for (std::size_t i = 0; i < source.norb; ++i)
+            irreps[i] = input_point_group(source.orbsym[i]);
+    return irreps;
+}
+
+// The CSFs of a measure.csf_file: one per line, text after '#' and surrounding whitespace
+// ignored, blank lines skipped. Each CSF keeps its 1-based line for error messages.
+std::vector<std::pair<std::string, std::size_t>> read_csf_file(const std::filesystem::path& path) {
+    std::ifstream input(path);
+    if (!input)
+        throw FrontendIoError("measure.csf_file cannot be read: " + path.string());
+    std::vector<std::pair<std::string, std::size_t>> csfs;
+    std::string line;
+    for (std::size_t number = 1; std::getline(input, line); ++number) {
+        if (const auto comment = line.find('#'); comment != std::string::npos)
+            line.erase(comment);
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos)
+            continue;
+        const auto last = line.find_last_not_of(" \t\r");
+        const auto csf = line.substr(first, last - first + 1U);
+        if (csf.find_first_of(" \t") != std::string::npos)
+            throw ConfigurationError("measure.csf_file line " + vm::base::text(number) +
+                                     " must hold one CSF: got \"" + csf + "\"");
+        csfs.emplace_back(csf, number);
+    }
+    if (input.bad())
+        throw FrontendIoError("measure.csf_file cannot be read: " + path.string());
+    return csfs;
 }
 
 std::size_t as_size(std::int64_t value, std::string_view key, bool positive = true) {
@@ -151,6 +198,7 @@ void validate_output_paths(const ResolvedConfiguration& config) {
             paths.emplace_back(name, *value);
     };
     add("restart", config.opts.chkp.restart);
+    add("measure.csf_file", config.measure_csf_file);
     if (!config.opts.init_chkp.empty())
         paths.emplace_back("dmrg.init.chkp", config.opts.init_chkp);
     add("chkp", config.opts.chkp.output);
@@ -226,9 +274,9 @@ void apply_configuration_value(ConfigurationValues& values, std::string_view key
     const auto type_error = [&](std::string_view expected) {
         return ConfigurationError(
             label + " has the wrong value type: expected " + std::string(expected) + ", got " +
-            std::string(std::array<const char*, 7>{"an integer", "a float", "a boolean", "a string",
-                                                   "an integer array", "a float array",
-                                                   "an array of [bra, ket] pairs"}[value.index()]));
+            std::string(std::array<const char*, 8>{
+                "an integer", "a float", "a boolean", "a string", "an integer array",
+                "a float array", "an array of [bra, ket] pairs", "a string array"}[value.index()]));
     };
     const auto integer = [&]() -> std::int64_t {
         if (const auto* item = std::get_if<std::int64_t>(&value))
@@ -257,6 +305,11 @@ void apply_configuration_value(ConfigurationValues& values, std::string_view key
         if (const auto* item = std::get_if<IntegerPairs>(&value))
             return *item;
         throw type_error("an array of [bra, ket] pairs, e.g. [[0, 1]]");
+    };
+    const auto strings = [&]() -> std::vector<std::string> {
+        if (const auto* item = std::get_if<std::vector<std::string>>(&value))
+            return *item;
+        throw type_error("a string array, e.g. [\"22ud00\"]");
     };
     const auto integers = [&]() -> std::vector<std::int64_t> {
         if (const auto* item = std::get_if<std::vector<std::int64_t>>(&value))
@@ -450,6 +503,12 @@ void apply_configuration_value(ConfigurationValues& values, std::string_view key
     case FieldId::measure_bond_dim:
         values.measure_bond_dim = integer();
         break;
+    case FieldId::measure_csf_coefficients:
+        values.measure_csf_coefficients = strings();
+        break;
+    case FieldId::measure_csf_file:
+        values.measure_csf_file = string();
+        break;
     case FieldId::output_verbosity:
         values.verbosity = string();
         break;
@@ -524,7 +583,63 @@ std::string_view toml_name(vibemaquis::MultiRootMethod value) noexcept {
     return "unknown";
 }
 
+std::string csf_label(const ResolvedConfiguration& config, std::size_t index) {
+    return (config.measure_csf_lines.empty()
+                ? "measure.csf_coefficients entry " + vm::base::text(index)
+                : "measure.csf_file line " + vm::base::text(config.measure_csf_lines[index])) +
+           " CSF \"" + config.measure_csfs[index] + "\" ";
+}
+
 namespace {
+// measure.csf_coefficients or measure.csf_file: each CSF parsed and validated against the
+// FCIDUMP and the target before the run, as far as the orbital order is known by then (CSFs
+// are read in the MPS site order).
+void resolve_csfs(const std::filesystem::path& base, const ConfigurationValues& values,
+                  const vibemaquis::FcidumpData& source, const vibemaquis::Su2Sector& sector,
+                  ResolvedConfiguration& out) {
+    if (values.measure_csf_coefficients && values.measure_csf_file)
+        throw ConfigurationError(
+            "measure.csf_coefficients and measure.csf_file are exclusive: give one");
+    if (values.measure_csf_coefficients) {
+        if (values.measure_csf_coefficients->empty())
+            throw ConfigurationError("measure.csf_coefficients must not be empty");
+        out.measure_csfs = *values.measure_csf_coefficients;
+    } else if (values.measure_csf_file) {
+        out.measure_csf_file = relative_to(base, *values.measure_csf_file, "measure.csf_file");
+        for (auto& [csf, line] : read_csf_file(*out.measure_csf_file)) {
+            out.measure_csfs.push_back(std::move(csf));
+            out.measure_csf_lines.push_back(line);
+        }
+        if (out.measure_csfs.empty())
+            throw ConfigurationError("measure.csf_file holds no CSF: " +
+                                     out.measure_csf_file->string());
+    } else {
+        return;
+    }
+    // With the order known here (input order or an explicit system.orbital_order) every check
+    // runs now. A Fiedler or checkpoint order is known only once the run has it: then only the
+    // order-independent electron count, spin path and spin are checked here, and the irrep by
+    // csf_coefficients after the run.
+    const auto& order = out.opts.orbital_order;
+    const bool order_known =
+        !order.empty() ||
+        (!out.opts.fiedler_order && out.opts.init_method != vibemaquis::InitMethod::chkp);
+    const auto input_irreps = orbital_point_groups(source);
+    std::vector<vibemaquis::PG> site_irreps(source.norb, vibemaquis::PG{0});
+    vibemaquis::PG target_irrep{0};
+    if (order_known) {
+        target_irrep = target_point_group(sector);
+        for (std::size_t site = 0; site < source.norb; ++site)
+            site_irreps[site] = input_irreps[order.empty() ? site : order[site]];
+    }
+    try {
+        (void)vibemaquis::dmrg_detail::parse_csfs(out.measure_csfs, site_irreps,
+                                                  {*sector.spin_twice, source.nelec, target_irrep});
+    } catch (const vibemaquis::dmrg_detail::CsfListError& error) {
+        throw ConfigurationError(csf_label(out, error.index) + error.reason);
+    }
+}
+
 ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& toml_path,
                                                  const ConfigurationValues& values,
                                                  const OutputOverrides& overrides) {
@@ -805,17 +920,11 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
                 vibemaquis::dmrg_detail::validate_init_occ(request.init_occ, source.norb,
                                                            source.nelec);
                 std::vector<vibemaquis::ReducedIndex> physical;
-                for (std::size_t i = 0; i < source.norb; ++i) {
-                    const auto orbital_irrep = source.orbsym.empty() ? 1 : source.orbsym[i];
-                    physical.push_back(vibemaquis::LocalAlgebra{
-                        vibemaquis::PG{static_cast<unsigned>(orbital_irrep - 1)}}
-                                           .physical_index());
-                }
+                for (const auto irrep : orbital_point_groups(source))
+                    physical.push_back(vibemaquis::LocalAlgebra{irrep}.physical_index());
                 (void)vibemaquis::make_charge_legal_bonds(
-                    physical,
-                    {*sector.spin_twice, source.nelec,
-                     vibemaquis::PG{static_cast<unsigned>(sector.irrep - 1)}},
-                    1U, request.init_occ);
+                    physical, {*sector.spin_twice, source.nelec, target_point_group(sector)}, 1U,
+                    request.init_occ);
             }
         } catch (const std::exception& error) {
             std::string message = error.what();
@@ -876,12 +985,17 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
             schema::static_default<bool>(FieldId::measure_rdm3_fock));
         out.measure_orb_q_info = values.measure_orb_q_info.value_or(
             schema::static_default<bool>(FieldId::measure_orb_q_info));
+        const bool csfs_requested = values.measure_csf_coefficients || values.measure_csf_file;
         if (!out.measurements_output &&
             (values.measure_rdm1 || values.measure_rdm2 || values.measure_rdm12 ||
              values.measure_rdm3 || values.measure_rdm3_fock || values.measure_orb_q_info ||
-             values.measure_roots || values.fock_diagonal || values.measure_trdm12 ||
-             values.measure_trdm3 || values.measure_trdm3_fock || values.measure_bond_dim))
+             values.fock_diagonal || values.measure_trdm12 || values.measure_trdm3 ||
+             values.measure_trdm3_fock || values.measure_bond_dim))
             throw ConfigurationError("measurement options require output.measure");
+        if (!out.measurements_output && values.measure_roots && !csfs_requested)
+            throw ConfigurationError("measure.roots requires output.measure, "
+                                     "measure.csf_coefficients or measure.csf_file");
+        resolve_csfs(base, values, source, sector, out);
         const bool fock = out.measure_rdm3_fock || values.measure_trdm3_fock.has_value();
         if (fock) {
             if (!values.fock_diagonal || values.fock_diagonal->size() != source.norb)
@@ -899,7 +1013,7 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
             throw ConfigurationError(
                 "measure.fock_diagonal requires measure.rdm3_fock or measure.trdm3_fock");
         }
-        if (out.measurements_output) {
+        if (out.measurements_output || !out.measure_csfs.empty()) {
             if (values.measure_roots) {
                 for (const auto root : *values.measure_roots) {
                     if (root < 0 || static_cast<std::uint64_t>(root) >= request.nroots)

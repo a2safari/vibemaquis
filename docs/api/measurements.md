@@ -22,6 +22,16 @@ and [HDF5 field reference](../user/output.md#hdf5-measurements).
 .. autoapifunction:: vibemaquis.overlap
 ```
 
+## CSF coefficients
+
+`csf_coefficients(wf, csfs)` returns the normalized CI coefficients of step-vector CSFs in the
+Condon-Shortley convention; see [CSF coefficients](../user/features.md#csf-coefficients) for
+the conversion from UGA (OpenMolcas) coefficients.
+
+```{eval-rst}
+.. autoapifunction:: vibemaquis.csf_coefficients
+```
+
 ## Reduced density matrices
 
 ```{eval-rst}

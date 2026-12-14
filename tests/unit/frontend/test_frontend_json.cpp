@@ -108,6 +108,38 @@ TEST_CASE("cached result history drops shape censuses and preserves per-GPU coun
     REQUIRE(first.find("mix/2/3/4/0/0") == std::string::npos);
 }
 
+TEST_CASE("CSF coefficients are one table with 8 decimals", "[frontend][persistence][csf]") {
+    vibemaquis::DMRGResult result;
+    result.roots.resize(2U);
+    vm::io::CsfCoefficients table;
+    table.csfs = {"20", "ud"};
+    table.roots = {1U, 0U};
+    table.coefficients = {{0.9, -0.4358898943540674}, {-1.0e-10, 0.123456789}};
+    table.wall_seconds = 0.5;
+    const auto text = vm::io::dmrg_result_to_yaml(result, nullptr, {}, nullptr, false, {}, &table);
+    REQUIRE(text.find("    - [\"ud\", -0.43588989, 0.12345679]") != std::string::npos);
+    REQUIRE(text.find("-0.00000000") == std::string::npos);
+    const auto record = YAML::Load(text)["csf_coefficients"];
+    REQUIRE(record["convention"].as<std::string>() == "condon_shortley");
+    REQUIRE(record["orbital_order"].IsNull());
+    REQUIRE(record["warning"].IsNull());
+    REQUIRE(record["roots"][0].as<unsigned>() == 1U);
+    REQUIRE(record["columns"][2].as<std::string>() == "root 0");
+    REQUIRE(record["rows"][0][0].as<std::string>() == "20");
+    REQUIRE(record["rows"][0][2].as<std::string>() == "0.00000000");
+    // Weight sums come from the unrounded coefficients.
+    REQUIRE(record["weight_sums"][0].as<std::string>() == "1.00000000");
+    REQUIRE(record["weight_sums"][1].as<std::string>() == "0.01524158");
+
+    table.orbital_order = {1U, 0U};
+    table.order_source = "the Fiedler order";
+    const auto reordered =
+        YAML::Load(vm::io::dmrg_result_to_yaml(result, nullptr, {}, nullptr, false, {}, &table));
+    REQUIRE(reordered["csf_coefficients"]["orbital_order"][0].as<unsigned>() == 1U);
+    REQUIRE(reordered["csf_coefficients"]["warning"].as<std::string>().starts_with(
+        "the MPS is reordered (the Fiedler order; site j holds FCIDUMP orbital [1, 0][j])"));
+}
+
 TEST_CASE("frontend JSON escaping covers controls and UTF-8 validity", "[frontend][json]") {
     std::string input{"a\"\\\b\f\n\r\t"};
     input.push_back('\x01');

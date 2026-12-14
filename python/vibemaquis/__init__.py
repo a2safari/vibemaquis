@@ -48,9 +48,10 @@ from ._core import (
 
 __version__: str = _core.__version__  # from project(VERSION) in CMakeLists.txt
 
-# Booleans, numbers, strings, numeric arrays and [bra, ket] pair lists (measure.trdm*).
+# Booleans, numbers, strings, numeric arrays, [bra, ket] pair lists (measure.trdm*) and string
+# lists (measure.csf_coefficients).
 OverrideValue: TypeAlias = (
-    bool | int | float | str | Sequence[int | float] | Sequence[Sequence[int]]
+    bool | int | float | str | Sequence[int | float] | Sequence[Sequence[int]] | Sequence[str]
 )
 ProgressCallback: TypeAlias = Callable[[str], None]
 RDMIndex: TypeAlias = (
@@ -406,6 +407,27 @@ def overlap(bra: WF, ket: WF, *, execution: Execution | None = None) -> float:
 
 
 @_timed_operation("measurements")
+def csf_coefficients(wf: WF, csfs: Sequence[str]) -> tuple[float, ...]:
+    r"""Return the CI coefficients :math:`\langle \mathrm{CSF}|\Psi\rangle / \lVert\Psi\rVert`.
+
+    Each CSF is a step vector with one character per site in the WF's site order: ``0``
+    empty, ``u`` singly occupied raising the running spin by 1/2, ``d`` lowering it by 1/2,
+    and ``2`` doubly occupied (e.g. ``"uuuuuuddd"``). The coefficients are in the
+    Condon-Shortley (Yamanouchi-Kotani) convention, not the UGA convention OpenMolcas prints;
+    the user guide's "CSF coefficients" section gives the sign that converts UGA coefficients.
+
+    The step vectors are read in the WF's site order (``wf.orbital_order``). For a reordered WF
+    (Fiedler or an explicit permutation) nothing is recoupled: the coefficients belong to the
+    reordered CSF basis and are not comparable with an input-order solver such as exact
+    diagonalization. Every CSF must be distinct and lie in the target sector (electrons, spin
+    and irrep); otherwise :class:`ValueError` is raised.
+
+    Each coefficient is one block of the MPS per site, contracted on the host.
+    """
+    return _core._csf_coefficients(wf, csfs)
+
+
+@_timed_operation("measurements")
 def trdm12(bra: WF, ket: WF, *, execution: Execution | None = None) -> tuple[Array, Array]:
     r"""Measure spatial transition 1- and 2-RDMs in input orbital order.
 
@@ -557,6 +579,7 @@ __all__ = [
     "load_wf",
     "orb_q_info",
     "overlap",
+    "csf_coefficients",
     "rdm1",
     "rdm12",
     "rdm2",

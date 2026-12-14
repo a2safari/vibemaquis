@@ -613,6 +613,34 @@ void HumanProgress::measurements(std::span<const vm::io::MeasurementTiming> timi
     check_output();
 }
 
+void HumanProgress::csf_coefficients(const vm::io::CsfCoefficients& table) {
+    // One table: a row per CSF, a column per root, and the weight each root's CSFs carry.
+    const std::string weights = "weight sum";
+    std::size_t label = weights.size();
+    for (const auto& csf : table.csfs)
+        label = std::max(label, csf.size());
+    const int width = static_cast<int>(label);
+    constexpr int column = 13;
+    out_ << "\nCSF coefficients (Condon-Shortley convention, not UGA):\n";
+    if (!table.orbital_order.empty())
+        out_ << "! Warn: " << vm::io::csf_order_warning(table) << '\n';
+    out_ << "  " << std::left << std::setw(width) << "CSF" << std::right;
+    for (const auto root : table.roots)
+        out_ << std::setw(column) << ("root " + std::to_string(root));
+    out_ << '\n';
+    for (std::size_t i = 0; i < table.csfs.size(); ++i) {
+        out_ << "  " << std::left << std::setw(width) << table.csfs[i] << std::right;
+        for (const auto& coefficients : table.coefficients)
+            out_ << std::setw(column) << vm::io::csf_decimal(coefficients[i]);
+        out_ << '\n';
+    }
+    out_ << "  " << std::left << std::setw(width) << weights << std::right;
+    for (const auto& coefficients : table.coefficients)
+        out_ << std::setw(column) << vm::io::csf_decimal(vm::io::csf_weight_sum(coefficients));
+    out_ << '\n';
+    check_output();
+}
+
 void HumanProgress::summary(const vibemaquis::DMRGResult& result, const MemoryMetrics& memory,
                             const vibemaquis::dmrg_detail::ScalarPhaseTiming* timing,
                             std::size_t total_applies) {

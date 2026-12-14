@@ -1,0 +1,23 @@
+# Mn3O4 CAS(9,9): CI coefficients of selected CSFs for the four lowest, nearly degenerate quartets
+# (within 0.9 mEh). The coefficients are in the Condon-Shortley convention; OpenMolcas prints
+# UGA ones, which differ by a sign given in docs/user/features.md ("CSF coefficients").
+[input]
+fcidump = "mn3o4_cas99.fcidump"   # MS2 = 3: a quartet
+
+[system]
+# The input orbital order, so the CSFs are coupled as in OpenMolcas. With a reordered MPS
+# (e.g. "fiedler") the step vectors would be read in its site order, with a warning.
+orbital_order = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+
+[dmrg.init]
+method = "occ"
+occ = [1, 1, 1, 1, 1, 1, 1, 1, 1]   # every orbital singly occupied
+
+[dmrg.bond_dims]
+max = [512]
+
+[dmrg.roots]
+count = 4
+
+[measure]
+csf_file = "mn3o4-csfs.txt"
