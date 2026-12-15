@@ -168,6 +168,7 @@ std::string resolved_configuration_to_json(const ResolvedConfiguration& config) 
     out << ",\"rdm3\":" << (config.measure_rdm3 ? "true" : "false");
     out << ",\"rdm3_fock\":" << (config.measure_rdm3_fock ? "true" : "false");
     out << ",\"orb_q_info\":" << (config.measure_orb_q_info ? "true" : "false");
+    out << ",\"spin_density\":" << (config.measure_spin_density ? "true" : "false");
     out << ",\"roots\":";
     vm::detail::json_array(out, roots);
     out << ",\"fock_diagonal\":";

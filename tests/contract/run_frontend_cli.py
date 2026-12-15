@@ -247,6 +247,7 @@ def main() -> int:
                 "dmrg.bond_dims.max",
                 "output.measure",
                 "measure.orb_q_info",
+                "measure.spin_density",
                 "measure.rdm1",
                 "measure.rdm2",
                 "measure.rdm12",

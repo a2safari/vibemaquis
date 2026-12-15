@@ -42,6 +42,7 @@ set(_vm_vibemaquis_test_sources
     dmrg/symmetry/test_vibemaquis_su2_fusion.cpp
     dmrg/measurement/test_vibemaquis_su2_rdm_operator.cpp
     dmrg/measurement/test_vibemaquis_rdm_measurement.cpp
+    dmrg/measurement/test_vibemaquis_spin_density.cpp
     dmrg/hamiltonian/test_vibemaquis_terms.cpp
     dmrg/hamiltonian/test_vibemaquis_mpo.cpp
     dmrg/hamiltonian/test_vibemaquis_symbolic_mpo.cpp

@@ -232,6 +232,23 @@ write_measurement_output(vibemaquis::dmrg_detail::ChkpReservation* reservation,
                      std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
                          .count()});
             }
+        if (config.measure_spin_density) {
+            MeasurementGroup group{"spin_density", false,    false, false,
+                                   {"values"},     {{L, L}}, {},    {}};
+            for (const auto root : roots) {
+                const auto started = std::chrono::steady_clock::now();
+                const auto density =
+                    vibemaquis::spin_density(retained_wf(result, root), config.opts.execution);
+                auto r = row(result, root, root);
+                r.tensors.push_back(copy(density.values()));
+                group.rows.push_back(std::move(r));
+                timings.push_back(
+                    {"spin_density", root, root,
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
+                         .count()});
+            }
+            output.groups.push_back(std::move(group));
+        }
         if (reservation != nullptr) {
             vibemaquis::dmrg_detail::OperationRegion write_region(
                 vibemaquis::OperationPhase::measurement_write);

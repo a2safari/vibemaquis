@@ -36,6 +36,7 @@
   measure.rdm3                            boolean        false                 Write packed spin-summed 3-RDM.
   measure.rdm3_fock                       boolean        false                 Write packed 3-RDM and Fock-contracted 4-RDM.
   measure.orb_q_info                      boolean        false                 Write orbital entropies, mutual information and Fiedler ordering.
+  measure.spin_density                    boolean        false                 Write the spin-density matrix of the M = S multiplet member.
   measure.roots                           integer array  derived               Roots selected for diagonal measurements.
   measure.fock_diagonal                   float array    []                    Orbital energies for Fock-contracted 4-RDMs only.
   measure.trdm12                          integer pairs  absent                Independent [bra, ket] pairs for trdm12.

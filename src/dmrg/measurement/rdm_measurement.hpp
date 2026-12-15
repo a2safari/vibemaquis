@@ -20,4 +20,11 @@ void validate_rdm12(const WF& wavefunction, std::span<const double> rdm1,
 // the second eigenvector of its graph Laplacian (the Fiedler vector), as OrbQInfo::fiedler_order.
 [[nodiscard]] std::vector<std::size_t> fiedler_order(std::span<const double> mutual_info,
                                                      std::size_t l);
+// Spin-density matrix Q[p,q] = <a+(p,a) a(q,a) - a+(p,b) a(q,b)> of the M = S multiplet member,
+// row-major L x L: ((2 - N/2) G1[p,q] - X[p,q]) / (S + 1) with the exchange contraction
+// X[p,q] = sum_k G2[p,k,k,q] of the spin-summed 2-RDM. Exactly zero for 2S = 0.
+[[nodiscard]] std::vector<double> spin_density_from_rdm12(std::span<const double> rdm1,
+                                                          std::span<const double> exchange,
+                                                          std::size_t l, int particle_number,
+                                                          int spin_twice);
 } // namespace vibemaquis::measurement_detail

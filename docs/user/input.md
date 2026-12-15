@@ -314,6 +314,7 @@ uses its existing host implementation.
 | `measure.rdm3` | boolean; `false` | Packed 3-RDM only; no Fock energies required. |
 | `measure.rdm3_fock` | boolean; `false` | Packed 3-RDM and Fock-contracted 4-RDM, as the Python tuple. Requires `fock_diagonal`; shares its 3-RDM with `rdm3`. |
 | `measure.orb_q_info` | boolean; `false` | Orbital entropies, mutual information and Fiedler ordering using the spin-multiplet average. |
+| `measure.spin_density` | boolean; `false` | [Spin-density matrix](features.md#spin-density) of the $M=S$ multiplet member, from the spin-summed 1- and 2-RDM. |
 | `measure.roots` | integer array; every root | Roots for enabled diagonal selectors: distinct, nonempty 0-based indices below `dmrg.roots.count`. Preserves request order. |
 
 #### Transition selectors

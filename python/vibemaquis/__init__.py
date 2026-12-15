@@ -360,6 +360,19 @@ def rdm12(
 
 
 @_timed_operation("measurements")
+def spin_density(wf: WF, *, execution: Execution | None = None) -> Array:
+    """Measure the read-only spin-density matrix of the ``M = S`` multiplet member.
+
+    ``Q[p,q] = <a+(p,alpha) a(q,alpha) - a+(p,beta) a(q,beta)>`` in original FCIDUMP
+    orbital order, from the spin-summed 1- and 2-RDM without leaving the spin-adapted
+    formalism: ``Q = ((2 - N/2) G1 - einsum("pkkq->pq", G2)) / (S + 1)``. Its trace is
+    ``2S``, its eigenvalues lie in ``[-1, 1]``, and it is zero for a singlet. Another
+    member ``M`` of the multiplet has ``(M/S) Q``.
+    """
+    return _array(_core._spin_density(wf, execution))
+
+
+@_timed_operation("measurements")
 def rdm3(wf: WF, *, execution: Execution | None = None) -> PackedRDM3:
     r"""Measure the packed spin-traced spatial 3-RDM in input orbital order.
 
@@ -566,6 +579,7 @@ __all__ = [
     "schmidt_spectrum",
     "selected_rdms",
     "set_communicator",
+    "spin_density",
     "trdm12",
     "trdm3",
     "trdm3_fock",

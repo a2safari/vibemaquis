@@ -27,9 +27,10 @@ struct MeasurementCompression {
 
 // One public measurement call (one bra/ket pair): its wall through assembly and teardown,
 // its planned steps' FLOPs, and its engine's per-device time by phase, FLOPs
-// and memory. `orb_q_info` records its wall time only.
+// and memory. `orb_q_info` and `spin_density` record their wall time only.
 struct MeasurementTiming {
-    std::string kind; // rdm1, rdm2, rdm12, trdm12, rdm3, rdm3_fock, trdm3, trdm3_fock, orb_q_info
+    std::string kind; // rdm1, rdm2, rdm12, trdm12, rdm3, rdm3_fock, trdm3, trdm3_fock, orb_q_info,
+                      // spin_density
     std::size_t bra = 0U, ket = 0U;
     double wall_seconds = 0.0, step_flops = 0.0;
     vibemaquis::dmrg_detail::DeviceTable stream_seconds{}, host_seconds{}, flops{}, bytes{};

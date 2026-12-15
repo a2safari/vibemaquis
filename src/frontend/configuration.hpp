@@ -66,7 +66,7 @@ struct ConfigurationValues {
     std::optional<std::vector<std::int64_t>> extrapolate_bond_dims;
 
     std::optional<bool> measure_rdm1, measure_rdm2, measure_rdm12, measure_rdm3, measure_rdm3_fock,
-        measure_orb_q_info;
+        measure_orb_q_info, measure_spin_density;
     std::optional<std::vector<std::int64_t>> measure_roots;
     std::optional<std::vector<double>> fock_diagonal;
     std::optional<std::vector<std::array<std::int64_t, 2>>> measure_trdm12, measure_trdm3,
@@ -99,7 +99,7 @@ struct ResolvedConfiguration {
     // distributed run, or a run alone. Every rank runs the same work, measurements included.
     bool writes = true;
     bool measure_rdm1 = false, measure_rdm2 = false, measure_rdm12 = false, measure_rdm3 = false,
-         measure_rdm3_fock = false, measure_orb_q_info = false;
+         measure_rdm3_fock = false, measure_orb_q_info = false, measure_spin_density = false;
     // Zero-based roots selected for every enabled measurement group.
     std::vector<std::size_t> measure_roots;
     std::vector<double> fock_diagonal;

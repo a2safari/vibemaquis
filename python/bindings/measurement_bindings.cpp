@@ -410,6 +410,14 @@ void register_measurement_bindings(nb::module_& module) {
         nb::arg("wf"), nb::arg("execution") = nb::none(),
         "Measure dense spin-traced spatial 1- and 2-RDMs.");
     module.def(
+        "_spin_density",
+        [](const WF& wavefunction, const nb::handle& execution) {
+            nb::gil_scoped_release release;
+            return vibemaquis::spin_density(wavefunction, execution_value(execution));
+        },
+        nb::arg("wf"), nb::arg("execution") = nb::none(),
+        "Measure the spin-density matrix of the M = S multiplet member.");
+    module.def(
         "_rdm3",
         [](const WF& wavefunction, const nb::handle& execution) {
             nb::gil_scoped_release release;

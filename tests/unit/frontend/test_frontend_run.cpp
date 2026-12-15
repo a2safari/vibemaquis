@@ -40,6 +40,7 @@
 #include <ios>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -571,10 +572,13 @@ bool has_group(const std::filesystem::path& path, const char* name) {
 } // namespace
 
 namespace {
-vm::frontend::ResolvedConfiguration h4_measurement_configuration(std::int64_t nroots = 1) {
+vm::frontend::ResolvedConfiguration
+h4_measurement_configuration(std::int64_t nroots = 1,
+                             std::optional<std::int64_t> spin_twice = std::nullopt) {
     vm::frontend::ConfigurationValues values;
     values.fcidump = "../h4_square_r2.0.fcidump";
     values.nroots = nroots;
+    values.spin_twice = spin_twice;
     values.max_bond_dims = std::vector<std::int64_t>{16};
     values.max_sweeps = 24;
     values.noise = std::vector<double>{};
@@ -836,6 +840,38 @@ TEST_CASE("unified measurements select orbital information alone and commit atom
                         Catch::Matchers::ContainsSubstring("measurement output failed"));
     REQUIRE(read_dataset(*config.measurements_output, "orb_q_info/s1") == before);
     REQUIRE_FALSE(has_group(*config.measurements_output, "pt2"));
+}
+
+TEST_CASE("spin-density selector publishes the public M = S spin density of selected roots",
+          "[frontend][run][measurements][spin-density]") {
+    const TemporaryDirectory directory;
+    // H4 triplets: two state-averaged roots, measured in the order 1, 0.
+    auto config = h4_measurement_configuration(2, 2);
+    config.opts.excited_method = vibemaquis::MultiRootMethod::state_avg;
+    config.measurements_output = directory.path() / "spin.h5";
+    config.measure_spin_density = true;
+    config.measure_roots = {1U, 0U};
+    std::ostringstream progress;
+    const auto result = vm::frontend::execute_configuration(config, progress);
+    REQUIRE(result.status == vibemaquis::Status::converged);
+    const auto& file = *config.measurements_output;
+    REQUIRE(has_group(file, "spin_density"));
+    for (const auto name : {"rdm1", "rdm2", "orb_q_info", "trdm12", "rdm3"})
+        REQUIRE_FALSE(has_group(file, name));
+    REQUIRE(read_dataset(file, "spin_density/roots") == std::vector<double>{1.0, 0.0});
+    const auto stored = read_dataset(file, "spin_density/values");
+    constexpr std::size_t l = 4U;
+    REQUIRE(stored.size() == 2U * l * l);
+    for (std::size_t m = 0U; m < 2U; ++m) {
+        const auto density = vibemaquis::spin_density(*result.roots[1U - m].wf);
+        const auto expected = density.values();
+        double trace = 0.0;
+        for (std::size_t i = 0U; i < l * l; ++i)
+            REQUIRE(stored[m * l * l + i] == Catch::Approx(expected[i]).margin(1e-12));
+        for (std::size_t p = 0U; p < l; ++p)
+            trace += stored[m * l * l + p * l + p];
+        REQUIRE(trace == Catch::Approx(2.0).margin(1e-9));
+    }
 }
 
 TEST_CASE("frontend SVD compression matches public measurements on selected retained roots",

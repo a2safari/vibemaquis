@@ -1035,6 +1035,14 @@ TEST_CASE("frontend resolves and validates unified measurement keys",
     rejects(bad, "output.measure requires at least one enabled measurement");
     bad.measure_orb_q_info = true;
     REQUIRE_NOTHROW(vm::frontend::resolve_configuration(data / "minimal.toml", bad));
+    // The spin density alone is a complete selection, and needs output.measure like the others.
+    auto spin = minimal_values();
+    spin.measurements = "spin.h5";
+    spin.measure_spin_density = true;
+    REQUIRE(vm::frontend::resolve_configuration(data / "minimal.toml", spin).measure_spin_density);
+    REQUIRE_FALSE(resolved.measure_spin_density);
+    spin.measurements.reset();
+    rejects(spin, "measurement options require output.measure");
     bad.measure_trdm12 = vm::frontend::IntegerPairs{{0, 1}};
     bad.nroots = 2;
     REQUIRE_NOTHROW(vm::frontend::resolve_configuration(data / "minimal.toml", bad));

@@ -49,6 +49,7 @@ leading root/pair axis. Scalar text datasets are UTF-8 strings.
 | `/orb_q_info/fiedler_order` | `(R,L)` | Zero-based original-orbital permutation. |
 | `/orb_q_info/total_spin_twice` | `(R,)` | Twice the total spin. |
 | `/orb_q_info/convention` | scalar text | `su2_multiplet_average`. |
+| `/spin_density/values` | `(R,L,L)` | [Spin-density matrix](features.md#spin-density) `Q[p,q]` of the $M=S$ member, selected by `spin_density`. Trace $2S$; zero for a singlet. |
 
 ### Row identity and state provenance
 
@@ -227,7 +228,7 @@ below. Initialization is nested under `init`, including `init.warmup`; other con
 
 | Object/fields | Meaning and resolution notes |
 |---|---|
-| `measure.rdm1`, `measure.rdm2`, `measure.rdm12`, `measure.rdm3`, `measure.rdm3_fock`, `measure.orb_q_info` | Explicit diagonal selector booleans; all default false. |
+| `measure.rdm1`, `measure.rdm2`, `measure.rdm12`, `measure.rdm3`, `measure.rdm3_fock`, `measure.orb_q_info`, `measure.spin_density` | Explicit diagonal selector booleans; all default false. |
 | `measure.roots` | Selected root IDs; defaults to all roots when a measurement file is requested, otherwise empty. |
 | `measure.trdm12`, `measure.trdm3`, `measure.trdm3_fock` | Independent transition pair arrays; empty when unused. |
 | `measure.fock_diagonal`, `measure.bond_dim` | Same-named [measurement controls](input.md#measure); energies `[]` when unused, SVD compression cap `null` when absent. |
@@ -731,7 +732,7 @@ The exclusive `sweep_seconds` fields sum to it:
 - `assembly_validate`: density construction, symmetry completion and density checks.
 - `driver`: remaining driver work and host plan/tensor/lease destruction.
 
-`orb_q_info` records its public wall. The shared batched HDF5 write/commit is recorded once in
+`orb_q_info` and `spin_density` record their public wall. The shared batched HDF5 write/commit is recorded once in
 `operation.seconds.measurement_write`, outside the public RDM call wall; it is not charged to one
 arbitrary RDM pair. GPU tables remain nested
 and are not part of the host sum.

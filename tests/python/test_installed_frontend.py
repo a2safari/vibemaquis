@@ -92,6 +92,7 @@ def test_unified_public_surface_and_stub() -> None:
         "compress",
         "selected_rdms",
         "orb_q_info",
+        "spin_density",
         "load_wf",
         "run",
     }
@@ -109,6 +110,7 @@ def test_unified_public_surface_and_stub() -> None:
         "trdm3_fock",
         "selected_rdms",
         "orb_q_info",
+        "spin_density",
     ):
         assert inspect.signature(getattr(vm, name)).parameters["execution"].default is None
     for name in required - {
@@ -125,6 +127,7 @@ def test_unified_public_surface_and_stub() -> None:
         "compress",
         "selected_rdms",
         "orb_q_info",
+        "spin_density",
     }:
         assert getattr(vm, name) is getattr(vm._core, name)
     for name in REMOVED:

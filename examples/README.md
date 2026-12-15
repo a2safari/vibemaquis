@@ -14,6 +14,8 @@ TOML inputs run with the command-line tool, for example `vibemaquis examples/ch2
 | [`benzene_excited_states.py`](benzene_excited_states.py) | The three lowest singlet states of benzene |
 | [`polyene_orbital_order.py`](polyene_orbital_order.py) | Orbital ordering for a polyene (the figure in the docs) |
 | [`polyene_active_space.py`](polyene_active_space.py) | Automatic active-space selection from orbital entropies |
+| [`mn3o4-spin-density.toml`](mn3o4-spin-density.toml) | Spin-density matrices of the four lowest quartets of a Mn₃O₄ cluster, CAS(9,9), state-averaged |
 
 Most integral files come from [`benchmarks/accuracy`](../benchmarks/README.md#accuracy). The polyene ones
-come from the docs figures.
+come from the docs figures; `mn3o4_cas99.fcidump` is an OpenMolcas CAS(9,9) active space of a Mn₃O₄
+cluster (ANO-RCC-VDZP).
