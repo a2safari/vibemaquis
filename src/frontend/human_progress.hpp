@@ -48,9 +48,15 @@ private:
     [[nodiscard]] std::size_t root(std::optional<vibemaquis::ProgressContext> context) const;
     void site_header(const vibemaquis::UpdateCompleteProgress& update, std::size_t section_root);
     void sweep_header();
+    // The update's H·v rate, removed from the pending rates and added to its sweep's and the
+    // run's. `group_root` is a state-averaged group's first root.
+    Rate take_rate(std::size_t group_root, std::size_t sweep_index, std::size_t bond_index,
+                   std::size_t napplies);
     void site(const vibemaquis::UpdateCompleteProgress& update, std::size_t root_index,
-              std::size_t section_root, bool show_timing = true);
-    void sweep(const vibemaquis::SweepCompleteProgress& sweep, std::size_t root_index);
+              std::size_t section_root, const Rate& update_rate, bool show_timing = true);
+    // `group_root`: the root whose solve the row belongs to (a state average's first root).
+    void sweep(const vibemaquis::SweepCompleteProgress& sweep, std::size_t root_index,
+               std::size_t group_root);
     void stability(const vibemaquis::StabilityCheckProgress& check);
     void extrapolation(const vibemaquis::Extrapolation& value);
     void timing(const vibemaquis::UpdateCompleteProgress& update, const Rate& rate);
@@ -68,6 +74,8 @@ private:
     std::size_t modeled_napplies_ = 0U;
     std::optional<std::pair<std::size_t, std::size_t>> site_section_;
     bool sweep_header_printed_ = false;
+    // The solve whose rows the sweep table printed last.
+    std::optional<std::size_t> sweep_group_;
     bool timing_unavailable_printed_ = false;
     // Inside the extrapolation phase, whose sweeps `sweep` verbosity summarizes per point.
     bool extrapolating_ = false;

@@ -1374,6 +1374,99 @@ TEST_CASE("human progress prints the constructed MPO profile at every verbosity"
     }
 }
 
+// The sweep table's rows and its rules between root groups, in print order.
+struct SweepTable {
+    std::vector<std::vector<std::string>> rows;
+    std::size_t rules = 0U;
+};
+
+SweepTable sweep_table(const std::string& text) {
+    SweepTable table;
+    std::istringstream lines(text.substr(text.find("\nSweeps\n")));
+    std::string line;
+    std::getline(lines, line); // the blank line before the title
+    std::getline(lines, line); // "Sweeps"
+    std::getline(lines, line); // column titles
+    std::getline(lines, line); // the header's rule
+    while (std::getline(lines, line) && !line.empty()) {
+        std::istringstream words(line);
+        std::vector<std::string> row{std::istream_iterator<std::string>(words), {}};
+        if (row.front().starts_with("----"))
+            ++table.rules;
+        else
+            table.rows.push_back(std::move(row));
+    }
+    return table;
+}
+
+TEST_CASE("human progress rates every root's H·v and rules between sequential roots",
+          "[frontend][run][human-progress]") {
+    const auto method =
+        GENERATE(vibemaquis::MultiRootMethod::state_avg, vibemaquis::MultiRootMethod::sequential);
+    auto config = multi_configuration(method, 3U);
+    config.verbosity = vm::frontend::Verbosity::sweep;
+    std::ostringstream human;
+    const auto result = vm::frontend::execute_configuration(config, human);
+    REQUIRE(vibemaquis::succeeded(result.status));
+    const auto table = sweep_table(human.str());
+    REQUIRE(table.rows.size() >= 3U);
+    // Root, sweep, bond dims, energy, |ΔE|, residual, GFLOP/s, wall.
+    for (const auto& row : table.rows) {
+        REQUIRE(row.size() == 8U);
+        CHECK(row[6] != "—");
+    }
+    // A state average's roots share their solve; each sequential root has its own.
+    CHECK(table.rules == (method == vibemaquis::MultiRootMethod::sequential ? 2U : 0U));
+}
+
+TEST_CASE("human progress rates a refined state-averaged group on each of its rows",
+          "[frontend][run][human-progress]") {
+    auto config = multi_configuration(vibemaquis::MultiRootMethod::state_avg, 3U);
+    config.verbosity = vm::frontend::Verbosity::sweep;
+    std::ostringstream output;
+    vm::frontend::HumanProgress human(config, output);
+    human.start();
+    // Root 0 alone, then the group of roots 1 and 2: its events carry its first root.
+    const vibemaquis::ProgressContext single{.root_index = 0U}, group{.root_index = 1U};
+    const auto rate = [&](std::size_t flops, const vibemaquis::ProgressContext& context) {
+        vibemaquis::EffectiveHamiltonianFlopsProgress effective;
+        effective.total_flops = flops;
+        effective.apply_wall_seconds = 1.0;
+        human.consume(effective, context);
+    };
+    rate(2'000'000'000U, single);
+    vibemaquis::UpdateCompleteProgress update;
+    update.physical_h_napplies = 3U;
+    update.energy = -1.0;
+    human.consume(update, single);
+    vibemaquis::SweepCompleteProgress sweep;
+    sweep.maximum_retained_bond_dimension = 4U;
+    sweep.energy = -1.0;
+    sweep.wall_seconds = 1.0;
+    human.consume(sweep, single);
+    rate(6'000'000'000U, group);
+    vibemaquis::StateAvgUpdateCompleteProgress averaged_update;
+    averaged_update.energies = {-0.5, -0.25};
+    averaged_update.independent_residual_norms = {0.0, 0.0};
+    averaged_update.physical_h_napplies = {5U, 1U};
+    human.consume(averaged_update, group);
+    vibemaquis::StateAvgSweepCompleteProgress averaged_sweep;
+    averaged_sweep.maximum_retained_bond_dimension = 4U;
+    averaged_sweep.energies = {-0.5, -0.25};
+    averaged_sweep.maximum_independent_residual_norms = {0.0, 0.0};
+    averaged_sweep.wall_seconds = 1.0;
+    human.consume(averaged_sweep, group);
+    const auto table = sweep_table(output.str());
+    REQUIRE(table.rows.size() == 3U);
+    CHECK(table.rules == 1U);
+    CHECK(table.rows[0][0] == "0");
+    CHECK(table.rows[0][6] == "2.000");
+    for (const std::size_t row : {1U, 2U}) {
+        CHECK(table.rows[row][0] == std::to_string(row));
+        CHECK(table.rows[row][6] == "6.000");
+    }
+}
+
 TEST_CASE("human progress aggregates rates and selects final-sweep telemetry",
           "[frontend][run][human-progress]") {
     auto config = tiny_configuration();
