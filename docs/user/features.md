@@ -260,18 +260,15 @@ For $L$ orbitals: $\binom{L^2+2}{3}$ stored elements instead of $L^6$.
 (spin-density)=
 ### Spin Density
 
-The spin-density matrix of the highest-weight member ($M=S$) of a multiplet,
+The spin-density matrix of the $M=S$ multiplet member is a partial trace of the spin-summed
+2-RDM, so it is measured without leaving the spin-adapted formalism (Spada et al.,
+*Spin-Density Calculation via the Graphical Unitary Group Approach*, Eq. 20):
 
 $$
 Q_{pq} = \langle a^\dagger_{p\alpha}a_{q\alpha} - a^\dagger_{p\beta}a_{q\beta}\rangle_{M=S}
 = \frac{1}{S+1}\Big[\big(2-\tfrac{N}{2}\big)\,\texttt{one}[p,q]
-- \sum_k \texttt{two}[p,k,k,q]\Big],
+- \sum_k \texttt{two}[p,k,k,q]\Big].
 $$
-
-is a partial trace of the spin-summed 2-RDM (Spada et al., *Spin-Density Calculation via
-the Graphical Unitary Group Approach*, Eq. 20), so the calculation never leaves the
-spin-adapted formalism. Only the $L^2$ elements of `one` and the $L^3$ elements of the
-contraction are measured, not the full 2-RDM.
 
 ```toml
 [measure]
@@ -280,17 +277,8 @@ spin_density = true
 measure = "measurements.h5"
 ```
 ```python
-q = vm.spin_density(result.roots[0].wf)
-spin_populations = q.diagonal()          # sums to 2S, the number of unpaired electrons
-mu = np.linalg.eigvalsh(q)               # natural spin-density occupations, in [-1, 1]
+q = vm.spin_density(result.roots[0].wf)  # trace 2S, eigenvalues in [-1, 1], zero for a singlet
 ```
-
-$\operatorname{Tr}Q = 2S$ and its eigenvalues lie in $[-1,1]$; negative ones show spin
-polarization. A singlet has $Q=0$ exactly, and VibeMaquis returns zeros for it without
-measuring. Another member of the multiplet has $Q^{(M)} = (M/S)\,Q$, and the spin-resolved
-densities are $\tfrac12(\texttt{one} \pm Q^{(M)})$, as in the PySCF adapter's `make_rdm1s`.
-The contraction subtracts quantities of order $N$, so near-zero elements have limited
-relative accuracy (see [numerical accuracy](output.md#numerical-accuracy)).
 
 ### Orbital Quantum Information
 

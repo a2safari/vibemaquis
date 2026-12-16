@@ -300,7 +300,8 @@ factors. Pre-sum and boundary contributions aggregate within nodes before exchan
 Explicit options require `output.measure`, with at least one enabled selector. All diagonal
 selectors default to `false`; nothing is measured implicitly. Names match the
 [Python measurement functions](../api/measurements.md). Densities are spin-summed and
-normalized, with orbital axes in original FCIDUMP order. Particle RDM sweeps use the
+normalized, except `spin_density`, which is the $\alpha-\beta$ difference of the $M=S$
+multiplet member; orbital axes follow the original FCIDUMP order. Particle RDM sweeps use the
 run's configured backend, devices, CPU threads and memory budget; orbital information
 uses its existing host implementation.
 
