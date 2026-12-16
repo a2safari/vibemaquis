@@ -396,12 +396,12 @@ status, restart kind or DMRG sweep/update histories.
 
 ### `csf_coefficients`
 
-Present when [CSF coefficients](input.md#input-csf-coefficients) were requested and the run
+Present when {ref}`CSF coefficients <input-csf-coefficients>` were requested and the run
 result was published.
 
 | Field | Meaning |
 |---|---|
-| `convention` | `condon_shortley`: the phase convention of the coefficients, not UGA; see [CSF coefficients](features.md#csf-coefficients). |
+| `convention` | `condon_shortley`: the phase convention of the coefficients, not UGA; see the {ref}`phase convention <csf-phase-convention>`. |
 | `orbital_order` | Input orbital at each site when the MPS is reordered, otherwise `null`. |
 | `warning` | For a reordered MPS, that the CSFs were read in its site order without recoupling, so the coefficients are not comparable with an FCIDUMP-order solver; otherwise `null`. |
 | `wall_seconds` | Wall time of all the overlaps. |

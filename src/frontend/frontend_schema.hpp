@@ -368,7 +368,7 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                "Nonempty distinct step vectors over `0`, `u`, `d`, `2`, one character per orbital "
                "in the MPS site order, in the target sector (electrons, spin and irrep; a "
                "symmetry-forbidden CSF is an error). Condon-Shortley signs, not UGA "
-               "(OpenMolcas): see the CSF coefficients feature for the conversion. Read in the "
+               "(OpenMolcas): see the CSF phase convention in the input reference. Read in the "
                "MPS site order: a reordered MPS is not recoupled to FCIDUMP order (with a "
                "warning). Not "
                "with measure.csf_file. Written to the result YAML and the "

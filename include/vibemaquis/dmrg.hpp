@@ -750,7 +750,7 @@ struct RDM3Fock {
  * `2` doubly occupied (e.g. `"22ud00"`). Coefficients are in the Condon-Shortley convention
  * of the symmetric group approach: genealogical coupling in orbital order with Condon-Shortley
  * Clebsch-Gordan coefficients. They are not UGA (Shavitt GUGA) coefficients, which OpenMolcas
- * prints; docs/user/features.md ("CSF coefficients") gives the sign that converts them. A CSF
+ * prints; docs/user/input.md ("Phase convention") gives the sign that converts them. A CSF
  * is a bond-dimension-one MPS, so its overlap is one block of the wavefunction per site,
  * contracted on the host in O(sum of m_left * m_right) without padding or planning; CSFs that
  * share a prefix share its contraction.

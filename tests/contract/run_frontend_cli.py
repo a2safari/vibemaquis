@@ -1199,7 +1199,9 @@ def main() -> int:
             f"reordered CSF YAML changed: {swapped_table}",
         )
         csf_file = config(
-            case, "csf-file.toml", '[measure]\ncsf_file="csfs.txt"\n[output]\nresult_yaml="csfs.txt"\n'
+            case,
+            "csf-file.toml",
+            '[measure]\ncsf_file="csfs.txt"\n[output]\nresult_yaml="csfs.txt"\n',
         )
         (case / "csfs.txt").write_text("20\n", encoding="utf-8")
         aliased = invoke(exe, elsewhere, "-f", str(csf_file))
@@ -1235,7 +1237,8 @@ def main() -> int:
         require(ordered.returncode == 0, ordered.stderr)
         start = '[input]\nfcidump="three.fcidump"\n[dmrg.init]\nmethod="chkp"\nchkp="three.vmchk"\n'
         (case / "three-bad.toml").write_text(
-            start + '[measure]\ncsf_coefficients=["200", "ud0"]\n[output]\nresult_yaml="bad.yaml"\n',
+            start
+            + '[measure]\ncsf_coefficients=["200", "ud0"]\n[output]\nresult_yaml="bad.yaml"\n',
             encoding="utf-8",
         )
         bad = invoke(exe, elsewhere, "-f", str(case / "three-bad.toml"))
@@ -1251,7 +1254,8 @@ def main() -> int:
             "a post-run CSF failure lost or changed the published result",
         )
         (case / "three-good.toml").write_text(
-            start + '[measure]\ncsf_coefficients=["200", "0ud"]\n[output]\nresult_yaml="good.yaml"\n',
+            start
+            + '[measure]\ncsf_coefficients=["200", "0ud"]\n[output]\nresult_yaml="good.yaml"\n',
             encoding="utf-8",
         )
         good = invoke(exe, elsewhere, "-f", str(case / "three-good.toml"))

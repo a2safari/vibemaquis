@@ -25,7 +25,7 @@ and [HDF5 field reference](../user/output.md#hdf5-measurements).
 ## CSF coefficients
 
 `csf_coefficients(wf, csfs)` returns the normalized CI coefficients of step-vector CSFs in the
-Condon-Shortley convention; see [CSF coefficients](../user/features.md#csf-coefficients) for
+Condon-Shortley convention; see the {ref}`phase convention <csf-phase-convention>` for
 the conversion from UGA (OpenMolcas) coefficients.
 
 ```{eval-rst}
