@@ -72,6 +72,8 @@ struct ConfigurationValues {
     std::optional<std::vector<std::array<std::int64_t, 2>>> measure_trdm12, measure_trdm3,
         measure_trdm3_fock;
     std::optional<std::int64_t> measure_bond_dim;
+    std::optional<std::vector<std::string>> measure_csf_coefficients;
+    std::optional<std::string> measure_csf_file;
 
     std::optional<std::string> verbosity;
     std::optional<std::string> chkp, measurements, result_yaml, progress_jsonl;
@@ -81,7 +83,7 @@ struct ConfigurationValues {
 using IntegerPairs = std::vector<std::array<std::int64_t, 2>>;
 using ConfigurationOverride =
     std::variant<std::int64_t, double, bool, std::string, std::vector<std::int64_t>,
-                 std::vector<double>, IntegerPairs>;
+                 std::vector<double>, IntegerPairs, std::vector<std::string>>;
 
 void apply_configuration_value(ConfigurationValues& values, std::string_view dotted_key,
                                ConfigurationOverride value, std::string_view source = "override");
@@ -108,6 +110,12 @@ struct ResolvedConfiguration {
         measure_trdm3_fock;
     // SVD cap for independent high-rank measurement copies; low ranks keep the run state.
     std::optional<std::size_t> measure_bond_dim;
+    // CSF step vectors, read in the MPS site order, whose CI coefficients are reported for
+    // measure_roots, from measure.csf_coefficients or measure.csf_file (empty when none are
+    // requested), and each one's 1-based line in the file (empty for the TOML list).
+    std::vector<std::string> measure_csfs;
+    std::optional<std::filesystem::path> measure_csf_file;
+    std::vector<std::size_t> measure_csf_lines;
     Verbosity verbosity = Verbosity::sweep;
     vibemaquis::DMRGOpts opts;
 
@@ -119,6 +127,10 @@ struct ResolvedConfiguration {
     std::string orbital_order_source = "inferred";
     bool spin_explicit = false;
 };
+
+// How a requested CSF is named in diagnostics: `measure.csf_file line <n> CSF "<csf>" ` or
+// `measure.csf_coefficients entry <i> CSF "<csf>" `.
+[[nodiscard]] std::string csf_label(const ResolvedConfiguration& config, std::size_t index);
 
 [[nodiscard]] ResolvedConfiguration resolve_configuration(const std::filesystem::path& toml_path,
                                                           const ConfigurationValues& values,

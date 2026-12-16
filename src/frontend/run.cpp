@@ -5,6 +5,7 @@
 #include "dmrg/api/application.hpp"
 #include "dmrg/api/timing.hpp"
 #include "dmrg/measurement/rdm_sweep.hpp"
+#include "dmrg/tensor/csf_mps.hpp"
 #include "execution/communicator.hpp"
 #include "execution/task_executor.hpp"
 #include "frontend/configuration.hpp"
@@ -28,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -387,14 +389,15 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
         // Publish the original run before compression or measurement can fail. Successful SVD
         // compression adds provenance, never a replacement result or new state energies.
         const auto publish_result = [&](const vm::io::MeasurementCompression* compression,
-                                        std::span<const vm::io::MeasurementTiming> timings = {}) {
+                                        std::span<const vm::io::MeasurementTiming> timings = {},
+                                        const vm::io::CsfCoefficients* csf_coefficients = nullptr) {
             if (!serialize_result)
                 return;
             vibemaquis::dmrg_detail::record_operation(
                 result, operation.snapshot("before_result_serialization"));
             OperationRegion output_region(OperationPhase::result_output);
             auto yaml = vm::io::dmrg_result_to_yaml(result, &phase_timing, resolved, compression,
-                                                    false, timings);
+                                                    false, timings, csf_coefficients);
             if (config.writes && config.result_yaml) {
                 if (!result_output)
                     result_output.emplace(*config.result_yaml);
@@ -404,7 +407,8 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
             if (serialized_result != nullptr)
                 *serialized_result = std::move(yaml);
         };
-        if (config.measurements_output && vibemaquis::published(result.status))
+        if ((config.measurements_output || !config.measure_csfs.empty()) &&
+            vibemaquis::published(result.status))
             publish_result(nullptr);
         std::optional<CompressedRoots> compressed;
         std::optional<vm::io::MeasurementCompression> compression;
@@ -429,6 +433,47 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
                     write_measurement_output(measurements_output ? &*measurements_output : nullptr,
                                              result, compressed ? &*compressed : nullptr, config);
             }
+            std::optional<vm::io::CsfCoefficients> csf_coefficients;
+            if (!config.measure_csfs.empty() && vibemaquis::published(result.status)) {
+                OperationRegion measurement_region(OperationPhase::measurements);
+                const auto started = std::chrono::steady_clock::now();
+                auto& table = csf_coefficients.emplace();
+                table.csfs = config.measure_csfs;
+                try {
+                    for (const auto root : config.measure_roots) {
+                        const auto& wf = retained_wf(result, root);
+                        table.roots.push_back(root);
+                        table.coefficients.push_back(
+                            vibemaquis::csf_coefficients(wf, config.measure_csfs));
+                        // The roots of a run share its order; the CSFs are read in it.
+                        auto order = wf.orbital_order();
+                        if (table.orbital_order.empty() &&
+                            !std::ranges::equal(order,
+                                                std::views::iota(std::size_t{0}, order.size()))) {
+                            table.orbital_order = std::move(order);
+                            // A checkpoint start or restart keeps the checkpoint's order (its
+                            // Fiedler pre-run is skipped); an explicit permutation is the input's.
+                            const bool from_checkpoint =
+                                config.opts.init_method == vibemaquis::InitMethod::chkp ||
+                                config.opts.chkp.restart.has_value();
+                            table.order_source = !config.opts.orbital_order.empty()
+                                                     ? "system.orbital_order"
+                                                 : config.opts.fiedler_order && !from_checkpoint
+                                                     ? "the Fiedler order"
+                                                     : "the checkpoint's order";
+                        }
+                    }
+                } catch (const vibemaquis::dmrg_detail::CsfListError& error) {
+                    // A CSF the order known only now rules out (its irrep): rejected input.
+                    throw ConfigurationError(csf_label(config, error.index) + error.reason +
+                                             " in the MPS site order");
+                } catch (const std::exception& error) {
+                    throw FrontendIoError(std::string("CSF coefficients failed: ") + error.what());
+                }
+                table.wall_seconds =
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
+                        .count();
+            }
             HumanProgress::MemoryMetrics memory;
             struct rusage usage{};
             if (::getrusage(RUSAGE_SELF, &usage) == 0) {
@@ -449,11 +494,14 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
                     human.compression(compression->bond_dim, compression->roots.size(),
                                       compression->wall_seconds);
                 human.measurements(timings);
+                if (csf_coefficients)
+                    human.csf_coefficients(*csf_coefficients);
             }
             compressed.reset();
             measurements_output.reset();
             normalizer.reset();
-            publish_result(compression ? &*compression : nullptr, timings);
+            publish_result(compression ? &*compression : nullptr, timings,
+                           csf_coefficients ? &*csf_coefficients : nullptr);
         }
         return result;
     }();

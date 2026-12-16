@@ -1140,6 +1140,137 @@ def main() -> int:
             "canonical nonconvergence result was not written",
         )
 
+        # CSF coefficients: one table in the console and the result YAML, before which the run's
+        # result is published; a reordered MPS adds a warning.
+        csf_run = config(
+            case,
+            "csf.toml",
+            '[measure]\ncsf_coefficients=["20", "02", "ud"]\n[output]\nresult_yaml="csf.yaml"\n',
+        )
+        csf = invoke(exe, elsewhere, "-f", str(csf_run))
+        require(csf.returncode == 0, f"CSF run failed: {csf.stderr}")
+        require(
+            "CSF coefficients (Condon-Shortley convention, not UGA):" in csf.stdout
+            and re.search(r"\n  weight sum +1\.00000000\n", csf.stdout) is not None
+            and "! Warn: the MPS is reordered" not in csf.stdout,
+            f"CSF console table changed: {csf.stdout}",
+        )
+        table = load_yaml(case / "csf.yaml")["csf_coefficients"]
+        require(
+            list(table)
+            == [
+                "convention",
+                "orbital_order",
+                "warning",
+                "wall_seconds",
+                "roots",
+                "weight_sums",
+                "columns",
+                "rows",
+            ]
+            and table["convention"] == "condon_shortley"
+            and table["orbital_order"] is None
+            and table["roots"] == [0]
+            and table["columns"] == ["csf", "root 0"]
+            and [row[0] for row in table["rows"]] == ["20", "02", "ud"]
+            and abs(table["weight_sums"][0] - 1.0) < 1e-8,
+            f"CSF YAML table changed: {table}",
+        )
+        require(
+            re.search(r'- \["20", -?\d\.\d{8}\]', (case / "csf.yaml").read_text()) is not None,
+            "CSF coefficients are not written with 8 decimals",
+        )
+        swapped = config(
+            case,
+            "csf-swapped.toml",
+            "[system]\norbital_order=[1, 0]\n"
+            '[measure]\ncsf_coefficients=["20", "ud"]\n[output]\nresult_yaml="swapped.yaml"\n',
+        )
+        swapped_run = invoke(exe, elsewhere, "-f", str(swapped))
+        require(swapped_run.returncode == 0, swapped_run.stderr)
+        require(
+            "! Warn: the MPS is reordered (system.orbital_order; site j holds FCIDUMP orbital "
+            "[1, 0][j])" in swapped_run.stdout,
+            f"reordered CSF warning missing: {swapped_run.stdout}",
+        )
+        swapped_table = load_yaml(case / "swapped.yaml")["csf_coefficients"]
+        require(
+            swapped_table["orbital_order"] == [1, 0]
+            and swapped_table["warning"].startswith("the MPS is reordered"),
+            f"reordered CSF YAML changed: {swapped_table}",
+        )
+        csf_file = config(
+            case,
+            "csf-file.toml",
+            '[measure]\ncsf_file="csfs.txt"\n[output]\nresult_yaml="csfs.txt"\n',
+        )
+        (case / "csfs.txt").write_text("20\n", encoding="utf-8")
+        aliased = invoke(exe, elsewhere, "-f", str(csf_file))
+        require(
+            aliased.returncode == 2
+            and aliased.stderr.startswith("configuration error:")
+            and "measure.csf_file aliases result_yaml" in aliased.stderr,
+            f"CSF file as result: {aliased.stderr}",
+        )
+        missing_file = config(case, "csf-missing.toml", '[measure]\ncsf_file="absent.txt"\n')
+        missing = invoke(exe, elsewhere, "-f", str(missing_file))
+        require(
+            missing.returncode == 3 and "measure.csf_file cannot be read" in missing.stderr,
+            f"missing CSF file: {missing.stderr}",
+        )
+
+        # Irreps 1, 1, 2. The checkpoint holds orbitals [2, 0, 1]; a start from it without an
+        # explicit order keeps that order, known only after the run: "ud0" is allowed in input
+        # order but symmetry-forbidden on those sites, so it is rejected (exit 2) after the run,
+        # whose result is kept; "0ud" is allowed there and comes with the warning.
+        (case / "three.fcidump").write_text(
+            "&FCI NORB=3, NELEC=2, MS2=0, ORBSYM=1,1,2, ISYM=1 &END\n"
+            " 0.5 1 1 1 1\n 0.4 2 2 2 2\n 0.3 3 3 3 3\n 0.2 1 1 2 2\n 0.05 1 3 1 3\n"
+            " -1.0 1 1 0 0\n -0.1 2 1 0 0\n -0.5 2 2 0 0\n -0.2 3 3 0 0\n 0.0 0 0 0 0\n",
+            encoding="utf-8",
+        )
+        (case / "three-order.toml").write_text(
+            '[input]\nfcidump="three.fcidump"\n[system]\norbital_order=[2, 0, 1]\n'
+            '[output]\nchkp="three.vmchk"\n',
+            encoding="utf-8",
+        )
+        ordered = invoke(exe, elsewhere, "-f", str(case / "three-order.toml"))
+        require(ordered.returncode == 0, ordered.stderr)
+        start = '[input]\nfcidump="three.fcidump"\n[dmrg.init]\nmethod="chkp"\nchkp="three.vmchk"\n'
+        (case / "three-bad.toml").write_text(
+            start
+            + '[measure]\ncsf_coefficients=["200", "ud0"]\n[output]\nresult_yaml="bad.yaml"\n',
+            encoding="utf-8",
+        )
+        bad = invoke(exe, elsewhere, "-f", str(case / "three-bad.toml"))
+        require(
+            bad.returncode == 2
+            and bad.stderr.startswith("configuration error:")
+            and 'measure.csf_coefficients entry 1 CSF "ud0" is symmetry-forbidden' in bad.stderr,
+            f"post-run CSF irrep: {bad.stderr}",
+        )
+        bad_result = load_yaml(case / "bad.yaml")
+        require(
+            bad_result["status"] == "converged" and "csf_coefficients" not in bad_result,
+            "a post-run CSF failure lost or changed the published result",
+        )
+        (case / "three-good.toml").write_text(
+            start
+            + '[measure]\ncsf_coefficients=["200", "0ud"]\n[output]\nresult_yaml="good.yaml"\n',
+            encoding="utf-8",
+        )
+        good = invoke(exe, elsewhere, "-f", str(case / "three-good.toml"))
+        require(good.returncode == 0, good.stderr)
+        require(
+            "! Warn: the MPS is reordered (the checkpoint's order; site j holds FCIDUMP orbital "
+            "[2, 0, 1][j])" in good.stdout,
+            f"checkpoint-order CSF warning missing: {good.stdout}",
+        )
+        require(
+            load_yaml(case / "good.yaml")["csf_coefficients"]["orbital_order"] == [2, 0, 1],
+            "checkpoint order not recorded with the CSF coefficients",
+        )
+
         dev_full = Path("/dev/full")
         if dev_full.exists():
             with dev_full.open("wb") as stream:

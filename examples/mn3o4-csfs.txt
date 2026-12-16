@@ -1,0 +1,12 @@
+# CSFs of the Mn3O4 CAS(9,9) quartet, one step vector per line in FCIDUMP orbital order:
+# 0 empty, u up-coupled, d down-coupled, 2 doubly occupied.
+uuuuuuddd   # leading CSF of root 0
+uuuduuddu   # roots 1 and 2 mix these spin couplings of the nine open shells
+uuuduudud
+uuuduuudd
+uuuududdu
+uuuududud
+uuududduu
+uuudduduu
+uuuddduuu   # leading CSF of root 3
+uuu0uud2d   # a doubly occupied and an empty orbital

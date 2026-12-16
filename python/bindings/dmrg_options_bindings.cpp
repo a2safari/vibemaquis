@@ -197,6 +197,13 @@ ConfigurationOverride override_value(const nb::handle& value, std::string_view k
             }
             return result;
         }
+        if (category == vm::frontend::schema::ValueCategory::string_array) {
+            auto result = string_items(value);
+            if (!result)
+                throw vm::frontend::ConfigurationError("override " + std::string(key) +
+                                                       " must contain only strings");
+            return std::move(*result);
+        }
         if (category == vm::frontend::schema::ValueCategory::integer_pairs) {
             vm::frontend::IntegerPairs result;
             const vm::frontend::ConfigurationError not_pairs(

@@ -154,6 +154,9 @@ TEST_CASE("frontend descriptor table is invariant-complete and dispatcher-covere
         case ValueCategory::integer_pairs:
             value = vm::frontend::IntegerPairs{{1, 2}};
             break;
+        case ValueCategory::string_array:
+            value = std::vector<std::string>{"value"};
+            break;
         case ValueCategory::table:
             FAIL("table descriptor reached dispatcher coverage");
         }
@@ -182,6 +185,8 @@ TEST_CASE("frontend descriptor table is invariant-complete and dispatcher-covere
                                                       "input.restart",
                                                       "measure",
                                                       "measure.bond_dim",
+                                                      "measure.csf_coefficients",
+                                                      "measure.csf_file",
                                                       "measure.roots",
                                                       "measure.trdm12",
                                                       "measure.trdm3",
@@ -1513,4 +1518,136 @@ TEST_CASE("frontend resolves checkpoint initialization root zero",
     REQUIRE(json.find("\"method\":\"chkp\"") != std::string::npos);
     REQUIRE(json.find("\"chkp_root\":0") != std::string::npos);
     std::filesystem::remove(checkpoint);
+}
+
+TEST_CASE("frontend resolves CSF coefficient requests from TOML and a file",
+          "[frontend][configuration][csf]") {
+    const std::string input = (data / "tiny_c1.fcidump").string();
+    const auto toml = write_file("[input]\nfcidump=\"" + input +
+                                 "\"\n[dmrg.roots]\ncount=2\n[measure]\ncsf_coefficients="
+                                 "[\"20\", \"ud\"]\nroots=[1]\n");
+    auto resolved =
+        vm::frontend::resolve_configuration(toml, vm::frontend::parse_toml_configuration(toml));
+    REQUIRE(resolved.measure_csfs == std::vector<std::string>{"20", "ud"});
+    REQUIRE(resolved.measure_roots == std::vector<std::size_t>{1U});
+    // The order is left to the run.
+    REQUIRE(resolved.opts.orbital_order.empty());
+    REQUIRE_FALSE(resolved.measurements_output);
+    REQUIRE(vm::frontend::resolved_configuration_to_json(resolved).find(
+                "\"csf_coefficients\":[\"20\",\"ud\"],\"csf_file\":null") != std::string::npos);
+
+    const auto file = write_file("# header\n\n  02   # trailing comment\nud\n\t20\n", ".txt");
+    auto values = minimal_values();
+    values.measure_csf_file = file.string();
+    resolved = vm::frontend::resolve_configuration(data / "minimal.toml", values);
+    REQUIRE(resolved.measure_csfs == std::vector<std::string>{"02", "ud", "20"});
+    REQUIRE(resolved.measure_csf_file == std::filesystem::absolute(file).lexically_normal());
+    REQUIRE(resolved.measure_roots == std::vector<std::size_t>{0U});
+
+    const auto rejects = [&](const vm::frontend::ConfigurationValues& bad,
+                             std::string_view message) {
+        INFO(message);
+        try {
+            (void)vm::frontend::resolve_configuration(data / "minimal.toml", bad);
+            FAIL("invalid CSF configuration accepted");
+        } catch (const vm::frontend::ConfigurationError& error) {
+            REQUIRE(std::string(error.what()).find(message) != std::string::npos);
+        }
+    };
+    const auto csfs = [](std::vector<std::string> list) {
+        auto v = minimal_values();
+        v.measure_csf_coefficients = std::move(list);
+        return v;
+    };
+    rejects(csfs({}), "measure.csf_coefficients must not be empty");
+    rejects(csfs({"20", "20"}), "entry 1 CSF \"20\" is repeated");
+    rejects(csfs({"2x"}), "entry 0 CSF \"2x\" character 1 is 'x'");
+    rejects(csfs({"200"}), "has 3 steps for 2 orbitals");
+    rejects(csfs({"uu"}), "couples to 2S = 2");
+    rejects(csfs({"du"}), "lowers the spin below zero at orbital 0");
+    rejects(csfs({"u0"}), "has 1 electrons");
+    auto both = csfs({"20"});
+    both.measure_csf_file = file.string();
+    rejects(both, "measure.csf_coefficients and measure.csf_file are exclusive");
+    // Step vectors are read in the MPS site order, whatever the orbital order.
+    auto reordered = csfs({"20", "ud"});
+    reordered.orbital_order = std::vector<std::int64_t>{1, 0};
+    REQUIRE(vm::frontend::resolve_configuration(data / "minimal.toml", reordered).measure_csfs ==
+            std::vector<std::string>{"20", "ud"});
+    auto fiedler = csfs({"20", "ud"});
+    fiedler.fiedler_order = true;
+    REQUIRE(
+        vm::frontend::resolve_configuration(data / "minimal.toml", fiedler).measure_csfs.size() ==
+        2U);
+    auto empty_file = minimal_values();
+    empty_file.measure_csf_file = write_file("# only a comment\n", ".txt").string();
+    rejects(empty_file, "measure.csf_file holds no CSF");
+    auto two_per_line = minimal_values();
+    two_per_line.measure_csf_file = write_file("20 02\n", ".txt").string();
+    rejects(two_per_line, "measure.csf_file line 1 must hold one CSF");
+    rejects(csfs({"20", "ud", "2x"}), "entry 2 CSF \"2x\" character 1 is 'x'");
+    auto file_errors = minimal_values();
+    file_errors.measure_csf_file = write_file("20\n\nud # open shell\nud\n", ".txt").string();
+    rejects(file_errors, "measure.csf_file line 4 CSF \"ud\" is repeated");
+    auto missing = minimal_values();
+    missing.measure_csf_file = (file.parent_path() / "no-such-csfs.txt").string();
+    REQUIRE_THROWS_AS(vm::frontend::resolve_configuration(data / "minimal.toml", missing),
+                      vm::frontend::FrontendIoError);
+    auto roots_alone = minimal_values();
+    roots_alone.measure_roots = std::vector<std::int64_t>{0};
+    rejects(roots_alone, "measure.roots requires output.measure, measure.csf_coefficients or "
+                         "measure.csf_file");
+
+    // Symmetry: two orbitals of different irreps, so "ud" has irrep 2 and the target irrep 1.
+    const auto d2h = write_file("&FCI NORB=2, NELEC=2, MS2=0, ORBSYM=1,2, ISYM=1 &END\n"
+                                " -1.0 1 1 0 0\n -0.5 2 2 0 0\n 0.0 0 0 0 0\n",
+                                ".fcidump");
+    auto symmetric = csfs({"20", "ud"});
+    symmetric.fcidump = d2h.string();
+    rejects(symmetric, "entry 1 CSF \"ud\" is symmetry-forbidden: its irrep is 2, the target "
+                       "irrep is 1");
+    // A Fiedler order is known only once the run has it: the irrep is checked after the run,
+    // the order-independent electron count and spin still before.
+    symmetric.fiedler_order = true;
+    REQUIRE(
+        vm::frontend::resolve_configuration(data / "minimal.toml", symmetric).measure_csfs.size() ==
+        2U);
+    symmetric.measure_csf_coefficients = std::vector<std::string>{"uu"};
+    rejects(symmetric, "entry 0 CSF \"uu\" couples to 2S = 2");
+    // So with a checkpoint start and no explicit order: the checkpoint's order is used.
+    const auto checkpoint = write_file("checkpoint placeholder");
+    auto from_checkpoint = csfs({"20", "ud"});
+    from_checkpoint.fcidump = d2h.string();
+    vm::frontend::apply_configuration_value(from_checkpoint, "dmrg.init.method",
+                                            std::string{"chkp"});
+    vm::frontend::apply_configuration_value(from_checkpoint, "dmrg.init.chkp", checkpoint.string());
+    REQUIRE(vm::frontend::resolve_configuration(data / "minimal.toml", from_checkpoint)
+                .measure_csfs.size() == 2U);
+    std::filesystem::remove(checkpoint);
+
+    // Three orbitals of irreps 1, 1, 2: "ud0" couples orbitals 0 and 1 (irrep 1) in input
+    // order, but sites 0 and 1 hold orbitals 2 and 0 (irrep 2) under [2, 0, 1].
+    const auto three = write_file("&FCI NORB=3, NELEC=2, MS2=0, ORBSYM=1,1,2, ISYM=1 &END\n"
+                                  " -1.0 1 1 0 0\n -0.5 2 2 0 0\n -0.2 3 3 0 0\n 0.0 0 0 0 0\n",
+                                  ".fcidump");
+    auto permuted = csfs({"200", "ud0"});
+    permuted.fcidump = three.string();
+    REQUIRE(
+        vm::frontend::resolve_configuration(data / "minimal.toml", permuted).measure_csfs.size() ==
+        2U);
+    permuted.orbital_order = std::vector<std::int64_t>{2, 0, 1};
+    rejects(permuted, "entry 1 CSF \"ud0\" is symmetry-forbidden: its irrep is 2, the target "
+                      "irrep is 1");
+    permuted.measure_csf_coefficients = std::vector<std::string>{"200", "0ud"};
+    REQUIRE(
+        vm::frontend::resolve_configuration(data / "minimal.toml", permuted).measure_csfs.size() ==
+        2U);
+}
+
+TEST_CASE("frontend TOML CSF lists hold only strings", "[frontend][configuration][csf]") {
+    const std::string input = (data / "tiny_c1.fcidump").string();
+    const auto toml =
+        write_file("[input]\nfcidump=\"" + input + "\"\n[measure]\ncsf_coefficients=[\"20\", 3]\n");
+    REQUIRE_THROWS_WITH(vm::frontend::parse_toml_configuration(toml),
+                        Catch::Matchers::ContainsSubstring("must contain only strings"));
 }

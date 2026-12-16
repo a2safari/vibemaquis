@@ -10,6 +10,7 @@
 #include "dmrg/run/transition.hpp"
 #include "dmrg/runtime/execution_guard.hpp"
 #include "dmrg/symmetry/point_group.hpp"
+#include "dmrg/tensor/csf_mps.hpp"
 #include "dmrg/tensor/mps.hpp"
 #include "dmrg/tensor/reduced_tensor.hpp"
 #include "dmrg/tensor/wf_state.hpp"
@@ -1011,6 +1012,26 @@ double overlap(const WF& bra, const WF& ket, const Execution& execution) {
     auto backend = make_engine(execution);
     return dmrg_detail::overlap(*backend, states.retained_of(&bra).sites, retained.sites, algebra) /
            states.normalization(pair);
+}
+
+std::vector<double> csf_coefficients(const WF& wf, std::span<const std::string> csfs) {
+    dmrg_detail::OperationScope operation(OperationPhase::measurements);
+    const measurement_detail::SweepPair pair{&wf, &wf};
+    const measurement_detail::RetainedPairs states(std::span(&pair, 1U), false);
+    const auto& metadata = states.snapshot_of(&wf).metadata();
+    const auto& retained = states.retained_of(&wf);
+    if (!std::isfinite(metadata.norm_squared) || !(metadata.norm_squared > 0.0))
+        throw std::invalid_argument("CSF coefficients require a wavefunction with a positive "
+                                    "finite norm");
+    // Each step vector is read in the site order of the MPS (WF::orbital_order), not mapped
+    // from the input order: a reordered MPS has its own CSF basis.
+    const auto steps = dmrg_detail::parse_csfs(csfs, retained.irreps, retained.target);
+    // A CSF is one block per site: contracted directly on the host, shared prefixes once.
+    auto coefficients = dmrg_detail::csf_overlaps(steps, retained.sites, retained.irreps);
+    const double norm = std::sqrt(metadata.norm_squared);
+    for (auto& c : coefficients)
+        c /= norm;
+    return coefficients;
 }
 
 } // namespace vibemaquis

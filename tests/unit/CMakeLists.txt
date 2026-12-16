@@ -32,6 +32,7 @@ set(_vm_vibemaquis_test_sources
     dmrg/run/test_wavefunction_noise.cpp
     dmrg/run/test_vibemaquis_extrapolation.cpp
     dmrg/tensor/test_ci_deas.cpp
+    dmrg/tensor/test_csf_mps.cpp
     dmrg/tensor/test_vibemaquis_wf_state.cpp
     dmrg/tensor/test_init_occ.cpp
     dmrg/tensor/test_compress.cpp

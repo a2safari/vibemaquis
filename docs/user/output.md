@@ -150,6 +150,7 @@ warmup: { ... }                  # when available
 timing: { ... , segments: [ ... ] }
 measurement_compression: { ... }         # after successful SVD compression
 measurement_timing: [ { ... } ]          # one entry per measured RDM sweep
+csf_coefficients: { convention, ..., columns, rows: [ ... ] }  # when CSFs were requested
 ```
 
 ### Status and diagnostics
@@ -393,6 +394,39 @@ compression; a compression failure leaves that result available without this sec
 
 Compression performs no energy optimization; this record has no energies, convergence
 status, restart kind or DMRG sweep/update histories.
+
+### `csf_coefficients`
+
+Present when {ref}`CSF coefficients <input-csf-coefficients>` were requested and the run
+result was published.
+
+| Field | Meaning |
+|---|---|
+| `convention` | `condon_shortley`: the phase convention of the coefficients, not UGA; see the {ref}`phase convention <csf-phase-convention>`. |
+| `orbital_order` | Input orbital at each site when the MPS is reordered, otherwise `null`. |
+| `warning` | For a reordered MPS, that the CSFs were read in its site order without recoupling, so the coefficients are not comparable with an FCIDUMP-order solver; otherwise `null`. |
+| `wall_seconds` | Wall time of all the overlaps. |
+| `roots` | Zero-based roots, in `measure.roots` order: one table column each. |
+| `weight_sums` | Per root, the sum of the squared coefficients of the listed CSFs: the share of the root they carry, one only when they span it. From the unrounded coefficients. |
+| `columns` | `"csf"`, then `"root r"` per root. |
+| `rows` | One row per requested CSF, in request order: the step vector in the MPS site order, then the normalized coefficient $\langle \mathrm{CSF}\vert\Psi\rangle$ for each root. |
+
+Coefficients and weight sums are rounded to 8 decimals. The console prints the same table,
+with the weight sums as its last row:
+
+```yaml
+csf_coefficients:
+  convention: "condon_shortley"
+  orbital_order: null
+  warning: null
+  wall_seconds: 0.12
+  roots: [0, 1]
+  weight_sums: [0.99634599, 0.74069716]
+  columns: ["csf", "root 0", "root 1"]
+  rows:
+    - ["uuuuuuddd", 0.99781701, 0.00002204]
+    - ["uuuduuddu", -0.00044861, -0.50195886]
+```
 
 ## Operation timing: `operation`
 

@@ -41,6 +41,7 @@ public:
     void compression(std::size_t bond_dim, std::size_t roots, double wall_seconds);
     // Each measured pair's wall time and its planned steps' FLOP rate.
     void measurements(std::span<const vm::io::MeasurementTiming> timings);
+    void csf_coefficients(const vm::io::CsfCoefficients& table);
 
 private:
     using Key = std::tuple<std::size_t, std::size_t, std::size_t>;

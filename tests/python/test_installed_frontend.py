@@ -13,6 +13,7 @@ from types import MappingProxyType
 import numpy as np
 import pytest
 import vibemaquis as vm
+import yaml
 
 FCIDUMP = """&FCI NORB=2, NELEC=2, MS2=0, ORBSYM=1,1, ISYM=1 &END
  -1.0 2 1 0 0
@@ -86,6 +87,7 @@ def test_unified_public_surface_and_stub() -> None:
         "rdm2",
         "rdm12",
         "overlap",
+        "csf_coefficients",
         "trdm12",
         "trdm3",
         "trdm3_fock",
@@ -121,6 +123,7 @@ def test_unified_public_surface_and_stub() -> None:
         "rdm2",
         "rdm12",
         "overlap",
+        "csf_coefficients",
         "trdm12",
         "trdm3",
         "trdm3_fock",
@@ -967,6 +970,46 @@ def test_compress_preserves_input_and_measures_a_truncated_state(input_path: Pat
         vm.compress(ket, None)
     with pytest.raises(ValueError, match="nonnegative"):
         vm.compress(ket, 1, execution=vm.Execution(cpu_threads=-1))
+
+
+def test_csf_coefficients_of_retained_wavefunctions(input_path: Path) -> None:
+    source = input_path.with_name("tiny.fcidump")
+    opts = vm.DMRGOpts(
+        max_bond_dims=(4,), max_sweeps=4, noise=(), execution=vm.Execution(cpu_threads=1)
+    )
+    wf = vm.run(source, opts).roots[0].wf
+    # The three singlet CSFs of two electrons in two orbitals span the state.
+    csfs = ["20", "02", "ud"]
+    coefficients = vm.csf_coefficients(wf, csfs)
+    assert isinstance(coefficients, tuple) and len(coefficients) == 3
+    assert sum(c * c for c in coefficients) == pytest.approx(1.0, abs=1e-10, rel=0)
+    assert vm.csf_coefficients(wf, tuple(reversed(csfs))) == tuple(reversed(coefficients))
+    assert vm.csf_coefficients(wf, (csf for csf in csfs)) == coefficients
+    with pytest.raises(TypeError, match="step-vector strings"):
+        vm.csf_coefficients(wf, "20")
+    with pytest.raises(TypeError, match="step-vector strings"):
+        vm.csf_coefficients(wf, ["20", 2])
+    with pytest.raises(ValueError, match="CSF 1 '20' is repeated"):
+        vm.csf_coefficients(wf, ["20", "20"])
+    with pytest.raises(ValueError, match="couples to 2S = 2"):
+        vm.csf_coefficients(wf, ["uu"])
+
+
+def test_toml_csf_coefficients_write_one_table(input_path: Path) -> None:
+    options = controls(
+        **{
+            "measure.csf_coefficients": ["20", "02", "ud"],
+            "output.result_yaml": "result.yaml",
+        }
+    )
+    result = vm.run(vm.DMRGOpts.from_toml(input_path, options))
+    assert result.status == vm.Status.CONVERGED
+    table = yaml.safe_load(input_path.with_name("result.yaml").read_text())["csf_coefficients"]
+    assert table["columns"] == ["csf", "root 0"]
+    assert [row[0] for row in table["rows"]] == ["20", "02", "ud"]
+    assert table["weight_sums"][0] == pytest.approx(1.0, abs=1e-8, rel=0)
+    with pytest.raises(vm.ConfigurationError, match="must contain only strings"):
+        vm.DMRGOpts.from_toml(input_path, {"measure.csf_coefficients": ["20", 2]})
 
 
 def test_overlap_of_retained_wavefunctions(input_path: Path) -> None:

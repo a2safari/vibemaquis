@@ -28,6 +28,7 @@ set(VM_VIBEMAQUIS_SOURCES
     dmrg/measurement/rdm_measurement.cpp
     dmrg/tensor/mps.cpp
     dmrg/tensor/ci_deas.cpp
+    dmrg/tensor/csf_mps.cpp
     dmrg/tensor/initial_bonds.cpp
     dmrg/tensor/su2_two_site_tiles.cpp
     dmrg/tensor/two_site.cpp

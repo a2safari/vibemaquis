@@ -45,6 +45,7 @@ def descriptors() -> list[tuple[str, str, str, str, str]]:
         "integer_array": "integer array",
         "float_array": "float array",
         "integer_pairs": "array of integer pairs",
+        "string_array": "string array",
     }
     derived = {
         "dmrg.init.warmup.bond_dim": "first `dmrg.bond_dims.max` entry",

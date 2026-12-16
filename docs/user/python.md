@@ -70,6 +70,10 @@ for every valid retained state, regardless of its stored norm. Both states must 
 orbitals, symmetry, orbital order, irreps and target sector, as for `vm.trdm12`; their
 bond dimensions may differ. Pass `execution=vm.Execution(...)` to choose where the contraction runs.
 
+`vm.csf_coefficients(wf, csfs)` returns the CI coefficients of step vectors such as
+`"uuuuuuddd"`, in the MPS site order and the Condon-Shortley phase convention; see
+{ref}`CSF coefficients <input-csf-coefficients>`.
+
 Wavefunctions can be compressed to a smaller bond dimension in order to speed up measurements.
 
 ```python

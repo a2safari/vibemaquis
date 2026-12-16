@@ -449,6 +449,21 @@ void register_measurement_bindings(nb::module_& module) {
         nb::arg("bra"), nb::arg("ket"), nb::arg("execution") = nb::none(),
         "Return the real normalized overlap <bra|ket> / sqrt(<bra|bra><ket|ket>).");
     module.def(
+        "_csf_coefficients",
+        [](const WF& wavefunction, const nb::handle& csfs) {
+            const auto steps = string_items(csfs);
+            if (!steps)
+                throw nb::type_error("csfs must be a sequence of step-vector strings");
+            std::vector<double> coefficients;
+            {
+                nb::gil_scoped_release release;
+                coefficients = vibemaquis::csf_coefficients(wavefunction, *steps);
+            }
+            return tuple_copy(coefficients);
+        },
+        nb::arg("wf"), nb::arg("csfs"),
+        "Return the normalized CI coefficients of step-vector CSFs (Condon-Shortley convention).");
+    module.def(
         "_transition_rdm12",
         [](const WF& bra, const WF& ket, const nb::handle& execution) {
             std::optional<RDM12> value;

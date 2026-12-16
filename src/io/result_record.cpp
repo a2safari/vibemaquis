@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <iomanip>
 #include <ios>
 #include <limits>
@@ -559,11 +560,41 @@ std::vector<double> previous_root_discarded_weights(const ResultHistory& record)
     return weights;
 }
 
+std::string csf_order_warning(const CsfCoefficients& table) {
+    if (table.orbital_order.empty())
+        return {};
+    std::string order;
+    for (std::size_t i = 0U; i < table.orbital_order.size(); ++i)
+        order += (i == 0U ? "" : ", ") + std::to_string(table.orbital_order[i]);
+    return "the MPS is reordered (" + table.order_source + "; site j holds FCIDUMP orbital [" +
+           order +
+           "][j]): the CSFs are read in this site order and not recoupled, so their "
+           "coefficients are not comparable with a solver in FCIDUMP order (e.g. exact "
+           "diagonalization) unless it uses the same order";
+}
+
+std::string csf_decimal(double value) {
+    std::array<char, 64> text{};
+    const int length = std::snprintf(text.data(), text.size(), "%.8f", value);
+    std::string out(text.data(), static_cast<std::size_t>(std::max(length, 0)));
+    if (out == "-0.00000000")
+        out.erase(0, 1);
+    return out;
+}
+
+double csf_weight_sum(std::span<const double> coefficients) {
+    double weight = 0.0;
+    for (const auto c : coefficients)
+        weight += c * c;
+    return weight;
+}
+
 std::string dmrg_result_to_yaml(const vibemaquis::DMRGResult& result,
                                 const vibemaquis::dmrg_detail::ScalarPhaseTiming* phase_timing,
                                 std::string_view resolved_configuration,
                                 const MeasurementCompression* measurement_compression, bool running,
-                                std::span<const MeasurementTiming> measurement_timing) {
+                                std::span<const MeasurementTiming> measurement_timing,
+                                const CsfCoefficients* csf_coefficients) {
     std::ostringstream out;
     out << std::boolalpha << std::setprecision(17);
     out << "{\"status\":" << json_quote(running ? "running" : vibemaquis::to_string(result.status))
@@ -677,6 +708,35 @@ std::string dmrg_result_to_yaml(const vibemaquis::DMRGResult& result,
             out << '}';
         }
         out << ']';
+    }
+    if (csf_coefficients != nullptr) {
+        const auto& table = *csf_coefficients;
+        out << ",\"csf_coefficients\":{\"convention\":\"condon_shortley\",\"orbital_order\":";
+        if (table.orbital_order.empty()) {
+            out << "null,\"warning\":null";
+        } else {
+            out << '[';
+            for (std::size_t j = 0U; j < table.orbital_order.size(); ++j)
+                out << (j == 0U ? "" : ",") << table.orbital_order[j];
+            out << "],\"warning\":" << json_quote(csf_order_warning(table));
+        }
+        out << ",\"wall_seconds\":" << table.wall_seconds << ",\"roots\":[";
+        for (std::size_t r = 0U; r < table.roots.size(); ++r)
+            out << (r == 0U ? "" : ",") << table.roots[r];
+        out << "],\"weight_sums\":[";
+        for (std::size_t r = 0U; r < table.roots.size(); ++r)
+            out << (r == 0U ? "" : ",") << csf_decimal(csf_weight_sum(table.coefficients[r]));
+        out << "],\"columns\":[\"csf\"";
+        for (const auto root : table.roots)
+            out << ",\"root " << root << '"';
+        out << "],\"rows\":[";
+        for (std::size_t i = 0U; i < table.csfs.size(); ++i) {
+            out << (i == 0U ? "[" : ",[") << json_quote(table.csfs[i]);
+            for (const auto& column : table.coefficients)
+                out << ',' << csf_decimal(column[i]);
+            out << ']';
+        }
+        out << "]}";
     }
     out << ",\"configuration\":";
     object_or_null(out, resolved_configuration);

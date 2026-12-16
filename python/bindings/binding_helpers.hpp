@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,6 +15,24 @@ namespace binding_detail {
 namespace nb = nanobind;
 
 // These helpers create Python objects and therefore require the caller to hold the GIL.
+
+// The items of an iterable of str, such as a list of CSFs; std::nullopt when `value` is itself a
+// str or bytes, or holds an item that is not a str.
+inline std::optional<std::vector<std::string>> string_items(const nb::handle& value) {
+    if (PyUnicode_Check(value.ptr()) || PyBytes_Check(value.ptr()))
+        return std::nullopt;
+    std::vector<std::string> items;
+    for (const auto& item : nb::borrow<nb::iterable>(value)) {
+        if (!PyUnicode_Check(item.ptr()))
+            return std::nullopt;
+        Py_ssize_t size = 0;
+        const char* text = PyUnicode_AsUTF8AndSize(item.ptr(), &size);
+        if (text == nullptr)
+            throw nb::python_error();
+        items.emplace_back(text, static_cast<std::size_t>(size));
+    }
+    return items;
+}
 inline std::string filesystem_path_text(const nb::object& path) {
     const auto result = nb::module_::import_("os").attr("fspath")(path);
     if (!PyUnicode_Check(result.ptr()))

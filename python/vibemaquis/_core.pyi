@@ -3,7 +3,9 @@ from enum import Enum
 from os import PathLike
 from typing import Any, Literal
 
-OverrideValue = bool | int | float | str | Sequence[int | float] | Sequence[Sequence[int]]
+OverrideValue = (
+    bool | int | float | str | Sequence[int | float] | Sequence[Sequence[int]] | Sequence[str]
+)
 
 __version__: str
 
@@ -1003,6 +1005,7 @@ def _rdm3_fock(
     wf: WF, fock_diagonal: Sequence[float] | None, execution: Execution | None = None
 ) -> tuple[PackedRDM3, PackedRDM3]: ...
 def _overlap(bra: WF, ket: WF, execution: Execution | None = None) -> float: ...
+def _csf_coefficients(wf: WF, csfs: Sequence[str]) -> tuple[float, ...]: ...
 def _transition_rdm12(
     bra: WF, ket: WF, execution: Execution | None = None
 ) -> tuple[DenseRDMTensor, DenseRDMTensor]: ...

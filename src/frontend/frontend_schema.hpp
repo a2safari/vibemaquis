@@ -17,7 +17,8 @@ enum class ValueCategory {
     string,
     integer_array,
     float_array,
-    integer_pairs
+    integer_pairs,
+    string_array
 };
 
 enum class FieldId {
@@ -79,6 +80,8 @@ enum class FieldId {
     measure_trdm3,
     measure_trdm3_fock,
     measure_bond_dim,
+    measure_csf_coefficients,
+    measure_csf_file,
     output_verbosity,
     output_chkp,
     output_measurements,
@@ -334,7 +337,8 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
     Descriptor{FieldId::measure_roots, "measure.roots", "measure", "roots",
                ValueCategory::integer_array, NoDefault::derived,
                "Roots selected for diagonal measurements.",
-               "Distinct nonempty 0-based roots; every root by default. Requires output.measure."},
+               "Distinct nonempty 0-based roots; every root by default. Requires output.measure, "
+               "measure.csf_coefficients or measure.csf_file."},
     Descriptor{FieldId::measure_fock_diagonal, "measure.fock_diagonal", "measure", "fock_diagonal",
                ValueCategory::float_array, FloatArrayDefault{},
                "Orbital energies for Fock-contracted 4-RDMs only.",
@@ -364,6 +368,23 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                "dmrg.execution.cpu_threads. No checkpoint or further DMRG sweeps are needed. "
                "Low-rank and orbital-information measurements and the checkpoint keep the "
                "run state; compressed groups record source energies, not new energies."},
+    Descriptor{FieldId::measure_csf_coefficients, "measure.csf_coefficients", "measure",
+               "csf_coefficients", ValueCategory::string_array, NoDefault::absent,
+               "CSFs whose CI coefficients are reported for measure.roots.",
+               "Nonempty distinct step vectors over `0`, `u`, `d`, `2`, one character per orbital "
+               "in the MPS site order, in the target sector (electrons, spin and irrep; a "
+               "symmetry-forbidden CSF is an error). Condon-Shortley signs, not UGA "
+               "(OpenMolcas): see the CSF phase convention in the input reference. Read in the "
+               "MPS site order: a reordered MPS is not recoupled to FCIDUMP order (with a "
+               "warning). Not "
+               "with measure.csf_file. Written to the result YAML and the "
+               "console; does not need output.measure."},
+    Descriptor{FieldId::measure_csf_file, "measure.csf_file", "measure", "csf_file",
+               ValueCategory::string, NoDefault::absent,
+               "Text file of CSFs whose CI coefficients are reported for measure.roots.",
+               "Path relative to the TOML file. One step vector per line as in "
+               "measure.csf_coefficients; blank lines and text after `#` are ignored. Not with "
+               "measure.csf_coefficients."},
     Descriptor{FieldId::output_verbosity, "output.verbosity", "output", "verbosity",
                ValueCategory::string, std::string_view{"sweep"}, "Progress reporting level.",
                "Exactly `\"quiet\"`, `\"sweep\"`, `\"site\"`, or `\"timing\"`."},

@@ -346,6 +346,25 @@ Bond $i$ separates sites $0..i$ from the rest, in site order (`ket.orbital_order
 See the [definitions](python.md#bond-dimensions-and-spectra) and the
 [measurement API](../api/measurements.md#overlap).
 
+(csf-coefficients)=
+### CSF coefficients
+
+The CI coefficient $c = \langle \mathrm{CSF} | \Psi \rangle / \lVert \Psi \rVert$ of a
+configuration state function, given as a step vector (`0`, `u`, `d`, `2`) in the MPS site
+order. Each CSF is a bond-dimension-one SU(2) MPS overlapped with the state:
+
+```toml
+[measure]
+csf_coefficients = ["uuuuuuddd", "uuuduuddu"]
+```
+
+```python
+c = vm.csf_coefficients(result.roots[0].wf, ["uuuuuuddd", "uuuduuddu"])
+```
+
+Coefficients use the Condon-Shortley phases, not the UGA phases OpenMolcas prints; see the
+{ref}`conversion <csf-phase-convention>` and {ref}`reordered orbitals <csf-reordered>`.
+
 ### CASPT2 Densities
 
 Measure the 3-RDM and the 4-RDM contracted with a diagonal Fock matrix:

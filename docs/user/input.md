@@ -297,7 +297,8 @@ factors. Pre-sum and boundary contributions aggregate within nodes before exchan
 
 ### `[measure]`
 
-Explicit options require `output.measure`, with at least one enabled selector. All diagonal
+Explicit options require `output.measure`, with at least one enabled selector, except the
+[CSF coefficients](#input-csf-coefficients), which go to the result YAML and the console. All diagonal
 selectors default to `false`; nothing is measured implicitly. Names match the
 [Python measurement functions](../api/measurements.md). Densities are spin-summed and
 normalized, except `spin_density`, which is the $\alpha-\beta$ difference of the $M=S$
@@ -316,7 +317,7 @@ uses its existing host implementation.
 | `measure.rdm3_fock` | boolean; `false` | Packed 3-RDM and Fock-contracted 4-RDM, as the Python tuple. Requires `fock_diagonal`; shares its 3-RDM with `rdm3`. |
 | `measure.orb_q_info` | boolean; `false` | Orbital entropies, mutual information and Fiedler ordering using the spin-multiplet average. |
 | `measure.spin_density` | boolean; `false` | [Spin-density matrix](features.md#spin-density) of the $M=S$ multiplet member, from the spin-summed 1- and 2-RDM. |
-| `measure.roots` | integer array; every root | Roots for enabled diagonal selectors: distinct, nonempty 0-based indices below `dmrg.roots.count`. Preserves request order. |
+| `measure.roots` | integer array; every root | Roots for enabled diagonal selectors and [CSF coefficients](#input-csf-coefficients): distinct, nonempty 0-based indices below `dmrg.roots.count`. Preserves request order. |
 
 #### Transition selectors
 
@@ -361,6 +362,71 @@ For downstream methods requiring every particle rank of one state, omit `measure
 or solve directly at the desired smaller cap; the original low-rank and compressed high-rank
 tensors describe different states.
 See the [Output reference](output.md#hdf5-measurements) for exact datasets and tuple row mappings.
+
+(input-csf-coefficients)=
+#### CSF coefficients
+
+| Key | Type and default | Meaning |
+|---|---|---|
+| `measure.csf_coefficients` | string array; absent | CSFs whose CI coefficients are reported for each root in `measure.roots`: nonempty, distinct step vectors, one character per orbital in the MPS site order (FCIDUMP order unless reordered). |
+| `measure.csf_file` | string; absent | Text file of CSFs, relative to the TOML file: one step vector per line; blank lines and text after `#` are ignored. Not with `measure.csf_coefficients`. |
+
+A step vector uses `0` (empty), `u` (singly occupied, running spin raised by 1/2), `d`
+(singly occupied, running spin lowered by 1/2) and `2` (doubly occupied), e.g. `"uuuuuuddd"`.
+Step vectors are read in the MPS site order: the FCIDUMP order, unless the run reorders the
+orbitals (`system.orbital_order` as a permutation or `"fiedler"`, or a checkpoint or restart
+that carries an order). A reordered MPS is not recoupled to FCIDUMP order; its coefficients
+come with a warning, since they are not comparable with an FCIDUMP-order solver; see
+[reordered orbitals](#csf-reordered). Every CSF must lie in the target sector
+(electron count, `system.spin_twice` and `system.irrep`). A malformed or repeated CSF, a wrong
+electron count, spin path or spin is an error before the run. So is a symmetry-forbidden CSF
+when the site order is known then (input order or an explicit permutation); with a Fiedler or
+checkpoint order it is a configuration error (exit code 2) after the run, whose result YAML is
+still written. These keys do not need `output.measure`;
+`measure.roots` selects the roots as for the other diagonal selectors. Coefficients are in
+the **Condon-Shortley convention, not UGA**; see the [phase convention](#csf-phase-convention)
+for how OpenMolcas coefficients convert.
+
+```toml
+[measure]
+csf_file = "csfs.txt"   # or: csf_coefficients = ["uuuuuuddd", "uuuuudddu"]
+roots = [0, 1]
+```
+
+(csf-phase-convention)=
+**Phase convention.** The MPS CSF is the genealogical (Yamanouchi-Kotani) state: orbitals are
+coupled in order with Condon-Shortley Clebsch-Gordan coefficients, each appended to the right
+of the creation string, alpha before beta within an orbital. This is *not* the unitary group
+approach (UGA, Gelfand-Tsetlin, Shavitt GUGA) convention that OpenMolcas prints, with either
+its Split-GUGA or LUCIA solver. A UGA coefficient converts to the coefficient VibeMaquis reports
+by
+
+$$
+c_\mathrm{CS} = (-1)^{\,n_d + 2\sum_{k \in \theta_{23}} S_{k-1}}\; c_\mathrm{UGA},
+$$
+
+where $n_d$ is the number of `d` steps (step value 2), $\theta_{23}$ the set of orbitals $k$
+with a `d` or `2` step, and $S_{k-1}$ the spin coupled over the orbitals before $k$. The two
+factors are Paldus's $(-1)^{N_2}$ and Drake and Schlesinger's $(-1)^{D}$ relating the
+Yamanouchi-Kotani and Gelfand-Tsetlin phases; the overall sign of each root is arbitrary. For
+`u2du0d`, $n_d = 2$ and $2(S_1 + S_2 + S_5) = 3$, so the two conventions differ by $-1$.
+OpenMolcas CI vectors of N₂ CAS(6,6) and a Mn₃O₄ CAS(9,9) quartet reproduce with this rule.
+
+(csf-reordered)=
+**Reordered orbitals.** A CSF depends on the order in which its orbitals are coupled. Step
+vectors are read in the site order of the MPS, which is the FCIDUMP order unless the run
+reordered the orbitals (Fiedler, an explicit `system.orbital_order`, or the order of a
+checkpoint it started from). Nothing is recoupled: for a reordered MPS the coefficients belong
+to the reordered CSF basis, with step $j$ on the orbital at site $j$. They are not comparable
+with a solver in FCIDUMP order, such as exact diagonalization in OpenMolcas, unless that solver
+uses the same order. The console and the result YAML then carry a warning with the order
+(`orbital_order`, `warning`). To compare with an FCIDUMP-order reference, optimize in the input
+order.
+
+A typical workflow restarts a finished calculation with `input.restart` and the CSF list,
+keeping its `system.orbital_order`. A CSF is a bond-dimension-one MPS, so each coefficient
+takes one block of the state per site (CSFs with a common prefix share it), on the host: far
+cheaper than a sweep, even for thousands of CSFs.
 
 ### `[output]`
 

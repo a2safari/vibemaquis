@@ -106,6 +106,18 @@ ConfigurationOverride configuration_value(const toml::node& node, std::string_vi
             }
             return result;
         }
+        if (category == schema::ValueCategory::string_array) {
+            std::vector<std::string> result;
+            result.reserve(array->size());
+            for (const auto& item : *array) {
+                if (!item.is_string())
+                    throw ConfigurationError("TOML key " + std::string(dotted) +
+                                             " must contain only strings (at " +
+                                             location(item.source()) + ")");
+                result.push_back(required_scalar<std::string>(item, dotted));
+            }
+            return result;
+        }
         if (category == schema::ValueCategory::float_array) {
             std::vector<double> result;
             result.reserve(array->size());

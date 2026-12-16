@@ -37,13 +37,35 @@ struct MeasurementTiming {
     std::vector<std::pair<std::string, double>> sweep_seconds{}, counts{};
 };
 
+// The CI coefficients of the requested CSFs (`measure.csf_coefficients` or `measure.csf_file`)
+// in the Condon-Shortley convention: one table, a row per CSF in request order and a column per
+// root.
+struct CsfCoefficients {
+    std::vector<std::string> csfs; // in the MPS site order
+    std::vector<std::size_t> roots;
+    std::vector<std::vector<double>> coefficients; // [root column][CSF row]
+    double wall_seconds = 0.0;
+    // For an MPS whose orbital order is not the input order: the input orbital at each site and
+    // where the order came from ("the Fiedler order", ...). Empty for the input order.
+    std::vector<std::size_t> orbital_order;
+    std::string order_source;
+};
+
+// The warning for coefficients of a reordered MPS; empty for the input order.
+[[nodiscard]] std::string csf_order_warning(const CsfCoefficients& table);
+// A coefficient or weight as written: 8 decimals, never "-0.00000000".
+[[nodiscard]] std::string csf_decimal(double value);
+// The sum of squares of a root column's (unrounded) coefficients.
+[[nodiscard]] double csf_weight_sum(std::span<const double> coefficients);
+
 [[nodiscard]] std::string
 dmrg_result_to_yaml(const vibemaquis::DMRGResult& result,
                     const vibemaquis::dmrg_detail::ScalarPhaseTiming* phase_timing = nullptr,
                     std::string_view resolved_configuration = {},
                     const MeasurementCompression* measurement_compression = nullptr,
                     bool running = false,
-                    std::span<const MeasurementTiming> measurement_timing = {});
+                    std::span<const MeasurementTiming> measurement_timing = {},
+                    const CsfCoefficients* csf_coefficients = nullptr);
 
 using ResultHistory = std::shared_ptr<const YAML::Node>;
 
