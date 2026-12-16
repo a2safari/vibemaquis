@@ -46,6 +46,22 @@ vm.DMRGOpts(nroots=3, excited_method=vm.MultiRootMethod.SEQUENTIAL)
 Sequential excited states are experimental.
 ```
 
+**Refinement:** optimizes the roots of a converged state-averaged checkpoint again, root by
+root or in groups; see the {ref}`refinement rules <refinement>`.
+
+```toml
+[dmrg.init]
+method = "chkp"
+chkp = "state-averaged.chkp.h5"
+[dmrg.roots]
+count = 4
+refinement = [0, 1, [2, 3]]  # roots 0 and 1 alone, 2-3 averaged; or true: every root alone
+```
+```python
+vm.DMRGOpts(nroots=4, init_method="chkp", init_chkp="state-averaged.chkp.h5",
+            refinement=[0, 1, (2, 3)])
+```
+
 ### Spin and point group
 
 Choose the wavefunction's total spin and point-group symmetry.

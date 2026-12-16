@@ -255,7 +255,7 @@ survive a later failure even when no wavefunction is published.
 | `physical_h_napplies`, `independent_residual_napplies` | Physical-H application count and applications used for independent residual checks. The latter is diagnostic work included in physical-H work, not an extra count to add. |
 | `local_niterations` | Total reported local eigensolver iterations, or `null`. State-average shared iteration/apply work is charged to root 0; per-root residual checks are still recorded. |
 | `instabilities` | Total bonds where stability probes found a lower state; `null` without that check. |
-| `refinement_group`, `state_avg_energy` | With [`dmrg.roots.refinement`](input.md#dmrg-roots): the zero-based group that refined the root and the root's energy in the state-averaged checkpoint it started from; `null` otherwise. |
+| `refinement_group`, `state_avg_energy` | With {ref}`dmrg.roots.refinement <refinement>`: the zero-based group that refined the root and the root's energy in the state-averaged checkpoint it started from; `null` otherwise. |
 | `wall_seconds` | Time solving this root; shared state-average root times overlap, so do not sum them as run time. |
 | `sweeps`, `updates`, `extrapolation` | Sweep history, bond-update history and optional fit record, described below. |
 

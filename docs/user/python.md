@@ -132,8 +132,8 @@ entropy `ln(2S+1)`. Empty/doubly-occupied product states have zero entropy.
 
 ## PySCF
 
-`DMRGCI` takes most `DMRGOpts` keywords (names as in the table above) and attaches to PySCF
-through `mc.fcisolver`.
+`DMRGCI` takes most `DMRGOpts` keywords (names as in the table above, but not `refinement`)
+and attaches to PySCF through `mc.fcisolver`.
 Use `mcscf.CASCI` for fixed orbitals or `mcscf.CASSCF` with `mc.mc2step()` to optimize them.
 
 ```python
