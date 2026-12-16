@@ -317,7 +317,61 @@ PreparedDMRGInput prepare_dmrg_input(DMRGOpts& opts, const ParsedInput* prepared
     return out;
 }
 
+namespace {
+std::string refinement_text(std::span<const RefinementGroup> groups) {
+    std::string text = "[";
+    for (const auto& group : groups) {
+        if (text.size() > 1U)
+            text += ", ";
+        text += group.first == group.last
+                    ? vm::base::text(group.first)
+                    : "[" + vm::base::text(group.first) + ", " + vm::base::text(group.last) + "]";
+    }
+    return text + "]";
+}
+
+// A refinement starts from a state-averaged checkpoint of all its roots; its groups cover the
+// roots once, in order.
+void validate_refinement(const DMRGOpts& opts) {
+    if (opts.refinement.empty())
+        return;
+    const auto groups = refinement_text(opts.refinement);
+    if (opts.init_method != InitMethod::chkp)
+        throw ValidationError(
+            "dmrg.roots.refinement requires dmrg.init.method = \"chkp\" with a state-averaged "
+            "checkpoint: refinement " +
+            groups);
+    if (opts.init_chkp_root)
+        throw ValidationError("dmrg.roots.refinement refines every root of the state-averaged "
+                              "checkpoint and takes no dmrg.init.chkp_root: refinement " +
+                              groups + " with chkp_root " + vm::base::text(*opts.init_chkp_root));
+    if (opts.nroots < 2U || opts.excited_method != MultiRootMethod::state_avg)
+        throw ValidationError(
+            "dmrg.roots.refinement requires dmrg.roots.method = \"state_avg\" and "
+            "dmrg.roots.count >= 2, the checkpoint's: refinement " +
+            groups + " with " + vm::base::text(opts.nroots) + " roots, method " +
+            std::string(to_string(opts.excited_method)));
+    std::size_t next = 0U;
+    for (std::size_t g = 0U; g < opts.refinement.size(); ++g) {
+        const auto& group = opts.refinement[g];
+        if (group.first != next || group.last < group.first || group.last >= opts.nroots)
+            throw ValidationError("dmrg.roots.refinement groups must cover roots 0 to " +
+                                  vm::base::text(opts.nroots - 1U) +
+                                  " once, in order, as roots and [first, last] ranges: group " +
+                                  vm::base::text(g) + " of " + groups + " should start at root " +
+                                  vm::base::text(next));
+        next = group.last + 1U;
+    }
+    if (next != opts.nroots)
+        throw ValidationError("dmrg.roots.refinement groups must cover roots 0 to " +
+                              vm::base::text(opts.nroots - 1U) + ": " + groups + " ends at root " +
+                              vm::base::text(next - 1U));
+}
+
+} // namespace
+
 void validate_common_request_controls(const DMRGOpts& opts) {
+    validate_refinement(opts);
     if (opts.checkpoint_start) {
         const auto& start = *opts.checkpoint_start;
         if (start.path.empty() || start.path.find('\0') != std::string::npos)

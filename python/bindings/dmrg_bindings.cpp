@@ -340,6 +340,11 @@ void register_dmrg_bindings(nb::module_& module) {
              "Bonds at which the stability check found a lower state; None without the check.");
     readonly(root, "extrapolation", &RootResult::extrapolation,
              "Energy extrapolation, when requested.");
+    readonly(root, "refinement_group", &RootResult::refinement_group,
+             "In a refinement: the zero-based group that refined this root; None otherwise.");
+    readonly(root, "state_avg_energy", &RootResult::state_avg_energy,
+             "In a refinement: the root's energy in the state-averaged checkpoint; None "
+             "otherwise.");
     readonly(root, "wall_seconds", &RootResult::wall_seconds,
              "Wall-clock time spent solving this root, in seconds.");
     root.def_prop_ro(
@@ -372,6 +377,7 @@ void register_dmrg_bindings(nb::module_& module) {
         .value("EXTRAPOLATION", WarningKind::extrapolation)
         .value("EXPERIMENTAL_METHOD", WarningKind::experimental_method)
         .value("RESTART", WarningKind::restart)
+        .value("REFINEMENT", WarningKind::refinement)
         .def("__str__", [](WarningKind kind) { return to_string(kind); });
     auto warning =
         nb::class_<RunWarning>(module, "RunWarning", "Categorized run diagnostic.")

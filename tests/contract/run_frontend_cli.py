@@ -111,6 +111,8 @@ def require_complete_root(root: dict) -> None:
             "initial_structural_minimum_exceeded_cap",
             "instabilities",
             "extrapolation",
+            "refinement_group",
+            "state_avg_energy",
             "wall_seconds",
             "sweeps",
             "updates",

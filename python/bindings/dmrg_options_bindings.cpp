@@ -135,6 +135,36 @@ std::size_t memory_value(const nb::handle& value) {
     return exact_size(value, "max_memory");
 }
 
+// None or False (off), True (every root alone), or a sequence of roots and (first, last)
+// ranges, zero-based.
+std::vector<vibemaquis::RefinementGroup> refinement_value(const nb::object& value,
+                                                          std::size_t nroots) {
+    if (value.is_none() || value.ptr() == Py_False)
+        return {};
+    if (value.ptr() == Py_True)
+        return vibemaquis::state_specific_refinement(nroots);
+    if (PyUnicode_Check(value.ptr()) || PyBytes_Check(value.ptr()) ||
+        !PySequence_Check(value.ptr()))
+        throw type_error("refinement must be None, True or a sequence of roots and "
+                         "(first, last) ranges");
+    std::vector<vibemaquis::RefinementGroup> groups;
+    for (const auto& item : nb::borrow<nb::iterable>(value)) {
+        if (PyLong_Check(item.ptr()) && !PyBool_Check(item.ptr())) {
+            const auto root = exact_size(item, "refinement");
+            groups.push_back({root, root});
+            continue;
+        }
+        if ((!PyList_Check(item.ptr()) && !PyTuple_Check(item.ptr())) ||
+            PySequence_Size(item.ptr()) != 2)
+            throw type_error("refinement must contain only roots and (first, last) ranges");
+        const auto range = nb::borrow<nb::sequence>(item);
+        groups.push_back({exact_size(range[0], "refinement"), exact_size(range[1], "refinement")});
+    }
+    if (groups.empty())
+        throw value_error("refinement must not be empty: pass None for no refinement");
+    return groups;
+}
+
 // None (off), "auto", or a sequence of bond dims.
 vibemaquis::Extrapolate extrapolate_value(const nb::object& value) {
     vibemaquis::Extrapolate extrapolate;
@@ -203,6 +233,34 @@ ConfigurationOverride override_value(const nb::handle& value, std::string_view k
                 throw vm::frontend::ConfigurationError("override " + std::string(key) +
                                                        " must contain only strings");
             return std::move(*result);
+        }
+        if (category == vm::frontend::schema::ValueCategory::root_groups) {
+            vm::frontend::IntegerPairs result;
+            const vm::frontend::ConfigurationError not_groups(
+                "override " + std::string(key) +
+                " must contain only roots and [first, last] ranges");
+            const auto integer = [&](const nb::handle& item) {
+                if (PyBool_Check(item.ptr()) || !PyLong_Check(item.ptr()))
+                    throw not_groups;
+                try {
+                    return nb::cast<std::int64_t>(item);
+                } catch (const nb::cast_error&) {
+                    throw not_groups;
+                }
+            };
+            for (const auto& item : nb::borrow<nb::iterable>(value)) {
+                if (PyLong_Check(item.ptr()) && !PyBool_Check(item.ptr())) {
+                    const auto root = integer(item);
+                    result.push_back({root, root});
+                    continue;
+                }
+                if ((!PyList_Check(item.ptr()) && !PyTuple_Check(item.ptr())) ||
+                    PySequence_Size(item.ptr()) != 2)
+                    throw not_groups;
+                const auto range = nb::borrow<nb::sequence>(item);
+                result.push_back({integer(range[0]), integer(range[1])});
+            }
+            return result;
         }
         if (category == vm::frontend::schema::ValueCategory::integer_pairs) {
             vm::frontend::IntegerPairs result;
@@ -455,7 +513,7 @@ void register_dmrg_options_bindings(nb::module_& module) {
            const nb::object& davidson_tol, const nb::object& noise,
            const nb::object& stability_check, const nb::object& execution, const nb::object& nroots,
            const nb::object& excited_method, const nb::object& weights, const nb::object& restart,
-           const nb::object& chkp, const nb::object& extrapolate) {
+           const nb::object& chkp, const nb::object& extrapolate, const nb::object& refinement) {
             vibemaquis::DMRGOpts options{vibemaquis::FcidumpPath{""}, sector_value(sector)};
             if (!checkpoint_start.is_none()) {
                 if (!nb::isinstance<vibemaquis::CheckpointStart>(checkpoint_start))
@@ -544,8 +602,10 @@ void register_dmrg_options_bindings(nb::module_& module) {
             options.chkp.restart = optional_path(restart);
             options.chkp.output = optional_path(chkp);
             options.extrapolate = extrapolate_value(extrapolate);
+            options.refinement = refinement_value(refinement, options.nroots);
             if (options.init_method == vibemaquis::InitMethod::ci_deas ||
-                options.init_method == vibemaquis::InitMethod::chkp) {
+                options.init_method == vibemaquis::InitMethod::chkp ||
+                !options.refinement.empty()) {
                 try {
                     vibemaquis::detail::DMRGFrontendAccess::validate_common_controls(options);
                 } catch (const std::exception& error) {
@@ -569,6 +629,7 @@ void register_dmrg_options_bindings(nb::module_& module) {
         nb::arg("nroots") = defaults.nroots, nb::arg("excited_method") = defaults.excited_method,
         nb::arg("weights") = nb::none(), nb::arg("restart") = nb::none(),
         nb::arg("chkp") = nb::none(), nb::arg("extrapolate") = nb::none(),
+        nb::arg("refinement") = nb::none(),
         "Create direct-run options. Integer and real controls are checked eagerly; "
         "cross-field validation occurs during run().");
     opts.def_prop_ro(
@@ -670,6 +731,21 @@ void register_dmrg_options_bindings(nb::module_& module) {
     opts.def_prop_ro(
         "weights", [](const PythonDMRGOpts& value) { return tuple_copy(value.opts.weights); },
         "State-average weights; empty requests equal weights.");
+    opts.def_prop_ro(
+        "refinement",
+        [](const PythonDMRGOpts& value) -> nb::object {
+            if (value.opts.refinement.empty())
+                return nb::none();
+            nb::list groups;
+            for (const auto& group : value.opts.refinement)
+                if (group.first == group.last)
+                    groups.append(group.first);
+                else
+                    groups.append(nb::make_tuple(group.first, group.last));
+            return nb::tuple(groups);
+        },
+        "Refinement groups of a state-averaged checkpoint: zero-based roots refined alone and "
+        "(first, last) ranges refined state-averaged, or None when off.");
     opts.def_prop_ro(
         "restart",
         [](const PythonDMRGOpts& value) -> nb::object {

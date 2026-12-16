@@ -29,6 +29,7 @@
   dmrg.roots.count                        integer        1                     Number of requested roots.
   dmrg.roots.method                       string         "state_avg"           Multi-root optimization method.
   dmrg.roots.weights                      float array    []                    StateAvg root weights.
+  dmrg.roots.refinement                   root groups    absent                Refinement of a state-averaged checkpoint, root by root or in groups.
   dmrg.extrapolation.bond_dims            integer array  absent                Energy extrapolation in the discarded fraction after the ground state converges.
   measure.rdm1                            boolean        false                 Write dense spin-summed 1-RDM.
   measure.rdm2                            boolean        false                 Write dense spin-summed 2-RDM.

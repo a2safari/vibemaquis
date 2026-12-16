@@ -201,6 +201,8 @@ std::string parameters_text(std::string_view prefix) {
             return "integer pairs";
         case ValueCategory::string_array:
             return "string array";
+        case ValueCategory::root_groups:
+            return "root groups";
         case ValueCategory::table:
             break;
         }

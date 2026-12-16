@@ -16,6 +16,7 @@
 namespace vibemaquis {
 class PlannedBackend;
 class LocalAlgebra;
+class MpsTensor;
 } // namespace vibemaquis
 
 namespace vibemaquis::dmrg_detail {
@@ -42,7 +43,14 @@ class Su2PreparedDMRG;
 struct RunContext;
 void solve_sequential(const Su2PreparedDMRG&, const DMRGOpts&, RootSetControl&, RunContext,
                       DMRGResult&);
+// `references`: states every root stays orthogonal to (projected out of each local solve), for a
+// refinement group above earlier groups; the stability check is then off.
 void solve_state_avg(const Su2PreparedDMRG&, const DMRGOpts&, RootSetControl&, RunContext,
                      DMRGResult&, bool warmup = false,
-                     std::optional<std::size_t> initial_bond_dim = {});
+                     std::optional<std::size_t> initial_bond_dim = {},
+                     std::span<const std::span<const MpsTensor>> references = {});
+// Refinement of a state-averaged checkpoint (DMRGOpts::refinement): the checkpoint is the run
+// context's initial checkpoint.
+void solve_refinement(const Su2PreparedDMRG&, const DMRGOpts&, RootSetControl&, const RunContext&,
+                      DMRGResult&);
 } // namespace vibemaquis::dmrg_detail

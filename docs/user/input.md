@@ -220,9 +220,44 @@ its highest root.
 | `dmrg.roots.count` | integer; `1` | Positive root count; multiple roots require SU(2). |
 | `dmrg.roots.method` | string; `"state_avg"` | Exactly `"state_avg"` or `"sequential"`; one root resolves to sequential. |
 | `dmrg.roots.weights` | float array; `[]` | StateAvg multi-root only: empty means equal; otherwise one finite positive weight per root. |
+| `dmrg.roots.refinement` | `true` or array of roots and ranges; absent | Refines a state-averaged checkpoint: `true` refines every root alone; otherwise zero-based roots and inclusive `[first, last]` ranges that cover every root once, in order. |
 
 Sequential optimization projects roots, each with full bond dimension. With multiple
 roots it warns: experimental results may be out of order or not eigenstates.
+
+(refinement)=
+Refinement restarts from a converged state-averaged run and optimizes its roots again, root
+by root or in groups. It needs `dmrg.init.method = "chkp"` with that run's checkpoint,
+`dmrg.roots.count` equal to its root count and `dmrg.roots.method = "state_avg"`. The groups
+run in order. Each one starts from its roots in the checkpoint and is optimized in the
+orthogonal complement of the roots refined by the groups before it. A root on its own is
+optimized state-specifically. A range is state-averaged over its roots with their
+`dmrg.roots.weights` entries, renormalized. Degenerate roots belong in one range: a root
+refined alone inside a degenerate space can come out as any mixture of it.
+
+```toml
+[dmrg.init]
+method = "chkp"
+chkp = "state-averaged.chkp.h5"
+
+[dmrg.roots]
+count = 11
+# Roots 0 and 1 alone, 2–3 averaged, 4–7 alone, 8–10 averaged.
+refinement = [0, 1, [2, 3], 4, 5, 6, 7, [8, 10]]
+```
+
+The result and its checkpoint report the refined roots as a `"sequential"` run. Each root
+records its group (`refinement_group`) and its state-averaged energy (`state_avg_energy`). A
+`refinement` warning reports a refined root that ends below an earlier one, and two
+neighbouring roots within 1e-6 Eh of each other in the checkpoint that are refined in
+different groups. A state-averaged group after other groups runs without the stability
+check, and its roots report no `instabilities`. A refinement stopped at
+`dmrg.sweeps.max` continues from its checkpoint as a `"sequential"` run (`input.restart`).
+
+Like any checkpoint start, a refinement sweeps from the bonds the checkpoint has. A
+state-averaged run at a bond dimension far below what the roots need can lack bond sectors
+that sweeps from it do not reach; a root then converges above its state. Start from a
+state-averaged run whose energies are close to converged in the bond dimension.
 
 (energy-extrapolation)=
 #### `[dmrg.extrapolation]` — energy extrapolation

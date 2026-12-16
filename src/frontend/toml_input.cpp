@@ -91,6 +91,28 @@ ConfigurationOverride configuration_value(const toml::node& node, std::string_vi
     if (node.is_string())
         return required_scalar<std::string>(node, dotted);
     if (const auto* array = node.as_array()) {
+        if (category == schema::ValueCategory::root_groups) {
+            // A root, or an inclusive [first, last] range of roots.
+            IntegerPairs result;
+            result.reserve(array->size());
+            for (const auto& item : *array) {
+                if (item.is_integer()) {
+                    const auto root = required_scalar<std::int64_t>(item, dotted);
+                    result.push_back({root, root});
+                    continue;
+                }
+                const auto* range = item.as_array();
+                if (range == nullptr || range->size() != 2U || !(*range)[0].is_integer() ||
+                    !(*range)[1].is_integer())
+                    throw ConfigurationError("TOML key " + std::string(dotted) +
+                                             " must contain only roots and [first, last] ranges "
+                                             "(at " +
+                                             location(item.source()) + ")");
+                result.push_back({required_scalar<std::int64_t>((*range)[0], dotted),
+                                  required_scalar<std::int64_t>((*range)[1], dotted)});
+            }
+            return result;
+        }
         if (category == schema::ValueCategory::integer_pairs) {
             IntegerPairs result;
             result.reserve(array->size());

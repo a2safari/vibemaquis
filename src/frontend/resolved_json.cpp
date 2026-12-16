@@ -116,6 +116,16 @@ void dmrg(std::ostringstream& out, const ResolvedConfiguration& config) {
         << ",\"excited_method\":" << json_quote(toml_name(request.excited_method))
         << ",\"weights\":";
     vm::detail::json_array(out, request.weights);
+    out << ",\"refinement\":";
+    if (request.refinement.empty())
+        out << "null";
+    else {
+        out << '[';
+        for (std::size_t g = 0U; g < request.refinement.size(); ++g)
+            out << (g == 0U ? "" : ",") << '[' << request.refinement[g].first << ','
+                << request.refinement[g].last << ']';
+        out << ']';
+    }
     out << ",\"extrapolate\":";
     if (request.extrapolate.automatic)
         out << json_quote("auto");

@@ -26,6 +26,12 @@
 namespace vm::frontend {
 namespace {
 
+// The section of a state-averaged group's site rows: past every single root's section, and one
+// per group (by its first root) so that two groups' sweeps get headers of their own.
+std::size_t averaged_section_of(std::size_t nroots, std::size_t first) noexcept {
+    return nroots + first;
+}
+
 constexpr std::string_view dash = "—";
 
 std::string dimensions(const std::vector<std::size_t>& values) {
@@ -144,8 +150,20 @@ void HumanProgress::start() {
          << "  System: " << config_.source_norb << " orb, " << config_.source_nelec << " elec, "
          << "SU2, 2S=" << *opts.sector.spin_twice;
     out_ << ", Irrep=" << opts.sector.irrep << '\n';
-    if (opts.nroots > 1U)
+    if (opts.nroots > 1U && !opts.refinement.empty()) {
+        out_ << "  Method: refinement [";
+        for (std::size_t g = 0U; g < opts.refinement.size(); ++g) {
+            const auto& group = opts.refinement[g];
+            out_ << (g == 0U ? "" : ", ");
+            if (group.first == group.last)
+                out_ << group.first;
+            else
+                out_ << '[' << group.first << ", " << group.last << ']';
+        }
+        out_ << "] of a state-averaged checkpoint, Roots=" << opts.nroots << '\n';
+    } else if (opts.nroots > 1U) {
         out_ << "  Method: " << toml_name(opts.excited_method) << ", Roots=" << opts.nroots << '\n';
+    }
     if (opts.execution.backend == vibemaquis::Backend::CUDA) {
         out_ << "  Compute: CUDA Devices "
              << (opts.execution.gpu_devices.empty() ? std::string("all visible")
@@ -196,8 +214,10 @@ void HumanProgress::site_header(const vibemaquis::UpdateCompleteProgress& update
         const auto nroots = warming_up_ ? warmup_roots_ : config_.opts.nroots;
         if (section_root < nroots)
             out_ << "Root " << section_root << " · ";
-        else
+        else if (warming_up_)
             out_ << "Roots 0–" << nroots - 1U << " · ";
+        else
+            out_ << "Roots " << averaged_roots_.first << "–" << averaged_roots_.second << " · ";
     }
     out_ << (warming_up_ ? "Warm-up sweep " : "Sweep ") << update.sweep_index << " · 0 "
          << (update.direction == vibemaquis::SweepDirection::left_to_right ? "→ " : "← ")
@@ -222,6 +242,7 @@ void HumanProgress::sweep_header() {
         return;
     sweep_header_printed_ = true;
     site_section_.reset();
+    sweep_group_.reset();
     out_ << (warming_up_ ? "\nWarm-up sweeps\n  " : "\nSweeps\n  ");
     if (warming_up_ || config_.opts.nroots > 1U)
         out_ << aligned("Root", 4) << "  ";
@@ -274,25 +295,20 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
     }
     if (const auto* update = std::get_if<vibemaquis::UpdateCompleteProgress>(&event)) {
         const auto root_index = root(context);
-        const auto found =
-            update_rates_.find({root_index, update->sweep_index, update->bond_index});
-        const Rate update_rate = found == update_rates_.end() ? Rate{} : found->second;
-        if (update_rate.available) {
-            auto& sweep_rate = sweep_rates_[{root_index, update->sweep_index}];
-            sweep_rate.flops += update_rate.flops;
-            sweep_rate.wall_seconds += update_rate.wall_seconds;
-            sweep_rate.available = true;
-            run_rate_.flops += update_rate.flops;
-            run_rate_.wall_seconds += update_rate.wall_seconds;
-            run_rate_.available = true;
-            modeled_napplies_ += update->physical_h_napplies;
-        }
+        const auto update_rate = take_rate(root_index, update->sweep_index, update->bond_index,
+                                           update->physical_h_napplies);
         if (config_.verbosity >= Verbosity::site)
-            site(*update, root_index, root_index);
-        else if (found != update_rates_.end())
-            update_rates_.erase(found);
+            site(*update, root_index, root_index, update_rate);
     }
+    // A refinement's state-averaged group: its rows start at the group's first root.
+    const auto averaged_first = root(context);
     if (const auto* averaged = std::get_if<vibemaquis::StateAvgUpdateCompleteProgress>(&event)) {
+        averaged_roots_ = {averaged_first, averaged_first + averaged->energies.size() - 1U};
+        // One H·v rate for the group's shared update, shown on each of its roots' rows.
+        const auto update_rate =
+            take_rate(averaged_first, averaged->sweep_index, averaged->bond_index,
+                      std::accumulate(averaged->physical_h_napplies.begin(),
+                                      averaged->physical_h_napplies.end(), std::size_t{0U}));
         for (std::size_t index = 0U; index < averaged->energies.size(); ++index) {
             vibemaquis::UpdateCompleteProgress completed;
             completed.sweep_index = averaged->sweep_index;
@@ -312,7 +328,8 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
             if (last)
                 completed.phase_wall_seconds = averaged->phase_wall_seconds;
             if (config_.verbosity >= Verbosity::site)
-                site(completed, index, averaged->energies.size(), last);
+                site(completed, averaged_first + index,
+                     averaged_section_of(config_.opts.nroots, averaged_first), update_rate, last);
         }
     }
     if (config_.verbosity >= Verbosity::site) {
@@ -344,7 +361,7 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
     if (config_.verbosity == Verbosity::sweep) {
         if (const auto* completed = std::get_if<vibemaquis::SweepCompleteProgress>(&event);
             completed != nullptr && !extrapolating_)
-            sweep(*completed, root(context));
+            sweep(*completed, root(context), root(context));
         if (const auto* averaged = std::get_if<vibemaquis::StateAvgSweepCompleteProgress>(&event)) {
             for (std::size_t index = 0U; index < averaged->energies.size(); ++index)
                 sweep({.sweep_index = averaged->sweep_index,
@@ -357,19 +374,34 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
                        .converged = averaged->converged,
                        .stability = index + 1U == averaged->energies.size() ? averaged->stability
                                                                             : std::nullopt},
-                      index);
+                      averaged_first + index, averaged_first);
         }
     }
 }
 
+HumanProgress::Rate HumanProgress::take_rate(std::size_t group_root, std::size_t sweep_index,
+                                             std::size_t bond_index, std::size_t napplies) {
+    const auto found = update_rates_.find({group_root, sweep_index, bond_index});
+    if (found == update_rates_.end())
+        return {};
+    const Rate update_rate = found->second;
+    update_rates_.erase(found);
+    if (update_rate.available) {
+        auto& sweep_rate = sweep_rates_[{group_root, sweep_index}];
+        sweep_rate.flops += update_rate.flops;
+        sweep_rate.wall_seconds += update_rate.wall_seconds;
+        sweep_rate.available = true;
+        run_rate_.flops += update_rate.flops;
+        run_rate_.wall_seconds += update_rate.wall_seconds;
+        run_rate_.available = true;
+        modeled_napplies_ += napplies;
+    }
+    return update_rate;
+}
+
 void HumanProgress::site(const vibemaquis::UpdateCompleteProgress& update, std::size_t root_index,
-                         std::size_t section_root, bool show_timing) {
+                         std::size_t section_root, const Rate& update_rate, bool show_timing) {
     site_header(update, section_root);
-    const Key key{root_index, update.sweep_index, update.bond_index};
-    const auto found = update_rates_.find(key);
-    const Rate update_rate = found == update_rates_.end() ? Rate{} : found->second;
-    if (found != update_rates_.end())
-        update_rates_.erase(found);
     const auto previous = previous_update_energy_.find(root_index);
     const std::string delta = previous == previous_update_energy_.end()
                                   ? std::string(dash)
@@ -428,9 +460,15 @@ void HumanProgress::timing(const vibemaquis::UpdateCompleteProgress& update, con
 }
 
 void HumanProgress::sweep(const vibemaquis::SweepCompleteProgress& completed,
-                          std::size_t root_index) {
+                          std::size_t root_index, std::size_t group_root) {
     sweep_header();
-    const auto rate_found = sweep_rates_.find({root_index, completed.sweep_index});
+    // A rule between the solves of a sequential or refined run; a state average stays together.
+    if (sweep_group_ && *sweep_group_ != group_root)
+        out_ << "  " << (warming_up_ || config_.opts.nroots > 1U ? "----  " : "")
+             << "-----  ------------  -----------------  ----------  ----------  ------------  "
+                "---------\n";
+    sweep_group_ = group_root;
+    const auto rate_found = sweep_rates_.find({group_root, completed.sweep_index});
     const Rate value = rate_found == sweep_rates_.end() ? Rate{} : rate_found->second;
     const auto previous = previous_sweep_energy_.find(root_index);
     const std::string delta = previous == previous_sweep_energy_.end()
@@ -491,6 +529,12 @@ void HumanProgress::finish(const vibemaquis::DMRGResult& result, const MemoryMet
             energy_value = energy(*root_result.energy) +
                            (vibemaquis::succeeded(root_result.status) ? "" : " (unconverged)");
         row(indent, "Energy:", energy_value);
+        if (root_result.state_avg_energy) {
+            row(indent, "State-Avg Energy:", energy(*root_result.state_avg_energy));
+            if (root_result.energy)
+                row(indent, "Refinement ΔE:",
+                    scientific(*root_result.energy - *root_result.state_avg_energy));
+        }
         const auto extrapolation_sweeps = static_cast<std::size_t>(
             std::count_if(root_result.sweeps.begin(), root_result.sweeps.end(),
                           [](const auto& sweep) { return sweep.extrapolation; }));

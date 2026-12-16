@@ -18,7 +18,8 @@ enum class ValueCategory {
     integer_array,
     float_array,
     integer_pairs,
-    string_array
+    string_array,
+    root_groups
 };
 
 enum class FieldId {
@@ -66,6 +67,7 @@ enum class FieldId {
     dmrg_nroots,
     dmrg_excited_method,
     dmrg_weights,
+    dmrg_refinement,
     dmrg_extrapolate,
     measure_rdm1,
     measure_rdm2,
@@ -301,6 +303,17 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                ValueCategory::float_array, FloatArrayDefault{}, "StateAvg root weights.",
                "StateAvg multi-root only; empty means equal, otherwise one finite positive value "
                "per root."},
+    Descriptor{FieldId::dmrg_refinement, "dmrg.roots.refinement", "dmrg.roots", "refinement",
+               ValueCategory::root_groups, NoDefault::absent,
+               "Refinement of a state-averaged checkpoint, root by root or in groups.",
+               "Requires `dmrg.init.method = \"chkp\"` with a state-averaged checkpoint of "
+               "`dmrg.roots.count` roots and `dmrg.roots.method = \"state_avg\"`. `true` refines "
+               "every root on its own; otherwise an array of zero-based roots and inclusive "
+               "`[first, last]` ranges that covers every root once, in order, e.g. "
+               "`[0, 1, [2, 3], 4]`. Each group starts from its roots in the checkpoint and is "
+               "optimized orthogonal to the roots of the groups before it: one root alone, a "
+               "range state-averaged with its `dmrg.roots.weights`. Degenerate roots belong in "
+               "one range. The result, and its checkpoint, report the roots as `\"sequential\"`."},
     Descriptor{FieldId::dmrg_extrapolate, "dmrg.extrapolation.bond_dims", "dmrg.extrapolation",
                "bond_dims", ValueCategory::integer_array, NoDefault::absent,
                "Energy extrapolation in the discarded fraction after the ground state converges.",

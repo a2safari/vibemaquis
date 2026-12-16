@@ -1452,3 +1452,53 @@ def test_bond_spectra_closed_shell_product_has_zero_entropy(input_path: Path) ->
     )
     assert wf.bond_dims == (1, 1)
     assert all(abs(cut.entropy) < 1e-12 for cut in vm.schmidt_spectrum(wf))
+
+
+def test_refinement_option_round_trips_and_refines_a_state_averaged_checkpoint(
+    tmp_path: Path,
+) -> None:
+    assert vm.DMRGOpts().refinement is None
+    assert vm.DMRGOpts(refinement=False).refinement is None
+    restart = dict(nroots=3, init_method="chkp", init_chkp=tmp_path / "sa.h5")
+    assert vm.DMRGOpts(**restart, refinement=True).refinement == (0, 1, 2)
+    with pytest.raises(ValueError, match='requires dmrg.init.method = "chkp"'):
+        vm.DMRGOpts(nroots=3, refinement=True)
+    with pytest.raises(TypeError, match="refinement"):
+        vm.DMRGOpts(**restart, refinement="all")
+    with pytest.raises(ValueError, match="should start at root 1"):
+        vm.DMRGOpts(**restart, refinement=[0, (2, 2)])
+    fcidump = Path(__file__).resolve().parents[1] / "data/refinement/cas3_5_doublet.fcidump"
+    common = dict(
+        sector=vm.SU2Sector(1),
+        nroots=3,
+        max_bond_dims=(16,),
+        energy_tol=1e-10,
+        davidson_tol=1e-10,
+    )
+    averaged = vm.run(fcidump, vm.DMRGOpts(**common, chkp=tmp_path / "sa.h5"))
+    assert averaged.status == vm.Status.CONVERGED
+    opts = vm.DMRGOpts(
+        **common,
+        init_method="chkp",
+        init_chkp=tmp_path / "sa.h5",
+        refinement=[(0, 1), 2],
+    )
+    assert opts.refinement == ((0, 1), 2)
+    refined = vm.run(fcidump, opts)
+    assert refined.status == vm.Status.CONVERGED
+    assert refined.excited_method == vm.MultiRootMethod.SEQUENTIAL
+    energies = [root.energy for root in refined.roots]
+    assert energies == pytest.approx([-18266.341399, -18266.341399, -18266.338960], abs=2e-6)
+    assert [root.refinement_group for root in refined.roots] == [0, 0, 1]
+    for root, start in zip(refined.roots, averaged.roots, strict=True):
+        assert root.state_avg_energy == pytest.approx(start.energy)
+    # Root 2 is 2u2 alone: orbital 1 singly occupied, the others doubly.
+    assert np.diag(vm.rdm1(refined.roots[2].wf)) == pytest.approx([2.0, 1.0, 2.0], abs=1e-8)
+    with pytest.warns(RuntimeWarning, match="roots 0 and 1 are degenerate"):
+        split = vm.run(
+            fcidump,
+            vm.DMRGOpts(
+                **common, init_method="chkp", init_chkp=tmp_path / "sa.h5", refinement=[0, (1, 2)]
+            ),
+        )
+    assert [warning.kind for warning in split.warnings] == [vm.WarningKind.REFINEMENT]

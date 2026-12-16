@@ -67,6 +67,7 @@ set(VM_VIBEMAQUIS_SOURCES
     dmrg/run/planned_sweep.cpp
     dmrg/run/extrapolation.cpp
     dmrg/run/su2_sweep_support.cpp
+    dmrg/run/refinement.cpp
     dmrg/run/state_avg.cpp
     dmrg/run/scalar_dmrg.cpp
     io/fcidump.cpp

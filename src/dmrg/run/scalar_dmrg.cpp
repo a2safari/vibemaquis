@@ -152,7 +152,11 @@ dmrg_detail::Su2PreparedDMRG dmrg_detail::prepare_su2_dmrg(::vibemaquis::DMRGOpt
         } catch (const std::invalid_argument& error) {
             throw ValidationError(error.what());
         }
-        for (const auto roots : {counts.sweep, counts.warmup})
+        std::vector<std::size_t> root_counts{counts.sweep, counts.warmup};
+        // A refinement sweeps each group with its own root count.
+        for (const auto& group : opts.refinement)
+            root_counts.push_back(group.last - group.first + 1U);
+        for (const auto roots : root_counts)
             if (roots != 0U && !prepared.capacities_.contains(roots))
                 prepared.capacities_.emplace(
                     roots, make_su2_legal_bond_capacities(*prepared.topology_, roots));
@@ -398,6 +402,7 @@ void dmrg_detail::solve_sequential(const Su2PreparedDMRG& prepared, const DMRGOp
             const auto make_execution = [&] {
                 auto execution = context;
                 execution.seed = seed;
+                execution.initial_state = nullptr; // root zero's start, consumed by it
                 return execution;
             };
             auto solved = run_su2_orthogonal_root(

@@ -1,0 +1,20 @@
+# Step 1 of 2: the three lowest doublets of a CAS(5,3), state-averaged. The checkpoint
+# doublet-state-avg.h5 is the start of doublet-refinement.toml.
+#
+# The space holds three CSFs, 22u, 2u2 and u22. Exact diagonalization gives a degenerate
+# pair (roots 0 and 1, -18266.341399 Eh) spanned by 22u and u22 and, 2.44 mEh above it,
+# root 2 = 2u2 alone (-18266.338960 Eh).
+[input]
+fcidump = "../tests/data/refinement/cas3_5_doublet.fcidump"
+
+[system]
+spin_twice = 1
+
+[dmrg.roots]
+count = 3
+
+[dmrg.bond_dims]
+max = [16]
+
+[output]
+chkp = "doublet-state-avg.h5"

@@ -431,6 +431,10 @@ void roots_json(std::ostringstream& out, const std::vector<vibemaquis::RootResul
         optional(out, root.instabilities);
         out << ",\"extrapolation\":";
         extrapolation_json(out, root.extrapolation);
+        out << ",\"refinement_group\":";
+        optional(out, root.refinement_group);
+        out << ",\"state_avg_energy\":";
+        optional(out, root.state_avg_energy);
         out << ",\"wall_seconds\":" << root.wall_seconds << ",\"sweeps\":[";
         for (std::size_t sweep = 0; sweep < root.sweeps.size(); ++sweep) {
             if (sweep != 0U)

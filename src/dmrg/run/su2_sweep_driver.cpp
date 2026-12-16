@@ -270,10 +270,10 @@ void SweepDriver::run(SweepDriverState& state) {
                                                       sweep, first, napplies));
                 }
                 Clock::time_point apply_started;
-                if (ground && opts.progress_callback)
+                if (opts.progress_callback)
                     apply_started = Clock::now();
                 operation();
-                if (ground && opts.progress_callback)
+                if (opts.progress_callback)
                     apply_seconds += seconds_since(apply_started);
                 if (!ground) {
                     ++napplies;
@@ -290,12 +290,15 @@ void SweepDriver::run(SweepDriverState& state) {
             // Every solve of the update (a stability probe and its retry included): each applies
             // the action once more for its independent residual.
             std::size_t solves = 1U;
+            // The independent residuals' applies: one per eigenvector of each solve.
+            std::size_t residual_applies = 0U;
             int iterations = 0;
             double residual_seconds = 0.0;
             try {
                 solved = engine.solve(initial, constraints, execution.eigensolver, account_apply);
                 iterations = solved.solved.niterations;
                 residual_seconds = solved.residual_apply_wall_seconds;
+                residual_applies = solved.solved.eigenvectors.size();
                 if (state.stability.pending && (!averaged || solved.solved.converged())) {
                     // State-average constructs its random sequential vector before testing the
                     // dimension; ground skips construction in a one-dimensional space.
@@ -309,6 +312,7 @@ void SweepDriver::run(SweepDriverState& state) {
                         ++solves;
                         iterations += probe.solved.niterations;
                         residual_seconds += probe.residual_apply_wall_seconds;
+                        residual_applies += probe.solved.eigenvectors.size();
                         stability_gap =
                             probe.solved.eigenvalues.front() - solved.solved.eigenvalues.back();
                         if (*stability_gap < -opts.energy_tol) {
@@ -319,6 +323,7 @@ void SweepDriver::run(SweepDriverState& state) {
                             ++solves;
                             iterations += solved.solved.niterations;
                             residual_seconds += solved.residual_apply_wall_seconds;
+                            residual_applies += solved.solved.eigenvectors.size();
                         } else if (!probe.solved.converged())
                             throw LocalConvergenceError(
                                 std::string(averaged ? "state-averaged stability probe did not "
@@ -363,13 +368,13 @@ void SweepDriver::run(SweepDriverState& state) {
                 for (std::size_t root = 0U; root < nroots; ++root)
                     objective = std::fma(weights[root], last_energies[root], objective);
             }
-            if (ground) {
+            if (ground)
                 roots.front().physical_h_napplies += solves;
-                apply_seconds += residual_seconds;
-            }
-            // Emitted once the update's device report is in (finish_update).
+            apply_seconds += residual_seconds;
+            // Emitted once the update's device report is in (finish_update). A state-averaged or
+            // projected update counts every root's H·v, the projections excluded.
             std::optional<EffectiveHamiltonianFlopsProgress> hv_progress;
-            if (ground && opts.progress_callback) {
+            if (opts.progress_callback) {
                 const auto counts = engine.counts();
                 const auto mac1 = static_cast<std::size_t>(counts.stage1 / 2.0);
                 const auto mac2 = static_cast<std::size_t>((counts.stage2 + counts.finals) / 2.0);
@@ -377,8 +382,8 @@ void SweepDriver::run(SweepDriverState& state) {
                 const auto maximum_lane = static_cast<std::size_t>(counts.largest_device / 2.0);
                 const auto mac = vm::base::checked_add(mac1, mac2, "action cost overflow");
                 const auto flops = vm::base::checked_multiply(mac, 2U, "action cost overflow");
-                const auto total_mac =
-                    vm::base::checked_multiply(mac, napplies + solves, "action cost overflow");
+                const auto total_mac = vm::base::checked_multiply(mac, napplies + residual_applies,
+                                                                  "action cost overflow");
                 const auto total_flops =
                     vm::base::checked_multiply(total_mac, 2U, "action cost overflow");
                 hv_progress = EffectiveHamiltonianFlopsProgress{
@@ -394,7 +399,7 @@ void SweepDriver::run(SweepDriverState& state) {
                     .predicted_maximum_lane_load = maximum_lane,
                     .total_mac_per_apply = mac,
                     .total_flops_per_apply = flops,
-                    .napplies = napplies + solves,
+                    .napplies = napplies + residual_applies,
                     .total_mac = total_mac,
                     .total_flops = total_flops,
                     .apply_wall_seconds = apply_seconds,

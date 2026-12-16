@@ -516,7 +516,7 @@ void register_direct_integral_bridge(nb::module_& module) {
                 output.emplace(&*buffer);
                 human.emplace(*shown, *output);
                 if (opts.nroots > 1U)
-                    normalizer.emplace(opts.excited_method);
+                    normalizer.emplace(opts);
                 opts.progress_callback = [&](const vibemaquis::ProgressEvent& event) {
                     std::optional<vibemaquis::ProgressContext> context;
                     if (normalizer)
