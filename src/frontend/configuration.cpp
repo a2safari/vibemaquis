@@ -432,6 +432,9 @@ void apply_configuration_value(ConfigurationValues& values, std::string_view key
     case FieldId::measure_orb_q_info:
         values.measure_orb_q_info = boolean();
         break;
+    case FieldId::measure_spin_density:
+        values.measure_spin_density = boolean();
+        break;
     case FieldId::measure_roots:
         values.measure_roots = integers();
         break;
@@ -876,11 +879,14 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
             schema::static_default<bool>(FieldId::measure_rdm3_fock));
         out.measure_orb_q_info = values.measure_orb_q_info.value_or(
             schema::static_default<bool>(FieldId::measure_orb_q_info));
+        out.measure_spin_density = values.measure_spin_density.value_or(
+            schema::static_default<bool>(FieldId::measure_spin_density));
         if (!out.measurements_output &&
             (values.measure_rdm1 || values.measure_rdm2 || values.measure_rdm12 ||
              values.measure_rdm3 || values.measure_rdm3_fock || values.measure_orb_q_info ||
-             values.measure_roots || values.fock_diagonal || values.measure_trdm12 ||
-             values.measure_trdm3 || values.measure_trdm3_fock || values.measure_bond_dim))
+             values.measure_spin_density || values.measure_roots || values.fock_diagonal ||
+             values.measure_trdm12 || values.measure_trdm3 || values.measure_trdm3_fock ||
+             values.measure_bond_dim))
             throw ConfigurationError("measurement options require output.measure");
         const bool fock = out.measure_rdm3_fock || values.measure_trdm3_fock.has_value();
         if (fock) {
@@ -957,8 +963,8 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
         const bool high_rank = out.measure_rdm3 || out.measure_rdm3_fock ||
                                !out.measure_trdm3.empty() || !out.measure_trdm3_fock.empty();
         if (out.measurements_output && !out.measure_rdm1 && !out.measure_rdm2 &&
-            !out.measure_rdm12 && !out.measure_orb_q_info && !high_rank &&
-            out.measure_trdm12.empty())
+            !out.measure_rdm12 && !out.measure_orb_q_info && !out.measure_spin_density &&
+            !high_rank && out.measure_trdm12.empty())
             throw ConfigurationError("output.measure requires at least one enabled measurement");
         if (values.measure_bond_dim) {
             if (!high_rank)

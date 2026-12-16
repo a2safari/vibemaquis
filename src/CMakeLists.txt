@@ -55,6 +55,7 @@ set(VM_VIBEMAQUIS_SOURCES
     dmrg/measurement/rdm_sweep.cpp
     dmrg/measurement/root_ensemble_rdms.cpp
     dmrg/measurement/orb_q_info.cpp
+    dmrg/measurement/spin_density.cpp
     dmrg/measurement/schmidt_spectrum.cpp
     dmrg/run/su2_dmrg.cpp
     dmrg/run/su2_orthogonal_root.cpp

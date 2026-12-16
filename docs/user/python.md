@@ -42,6 +42,7 @@ See [runs and results](../api/runs.md) for all fields.
 ket = result.roots[0].wf
 one, two = vm.rdm12(ket)  # 1- and 2-RDMs
 three = vm.rdm3(ket)      # packed 3-RDM
+q = vm.spin_density(ket)  # alpha - beta density of the M = S member
 info = vm.orb_q_info(ket)
 s1 = info.s1              # one-orbital entropies
 mutual = info.mutual_info

@@ -257,6 +257,29 @@ $$
 For $L$ orbitals: $\binom{L^2+2}{3}$ stored elements instead of $L^6$.
 `three[p,q,r,s,t,u]` accesses any element; `three.to_dense()` expands the full array.
 
+(spin-density)=
+### Spin Density
+
+The spin-density matrix of the $M=S$ multiplet member is a partial trace of the spin-summed
+2-RDM, so it is measured without leaving the spin-adapted formalism (Spada et al.,
+*Spin-Density Calculation via the Graphical Unitary Group Approach*, Eq. 20):
+
+$$
+Q_{pq} = \langle a^\dagger_{p\alpha}a_{q\alpha} - a^\dagger_{p\beta}a_{q\beta}\rangle_{M=S}
+= \frac{1}{S+1}\Big[\big(2-\tfrac{N}{2}\big)\,\texttt{one}[p,q]
+- \sum_k \texttt{two}[p,k,k,q]\Big].
+$$
+
+```toml
+[measure]
+spin_density = true
+[output]
+measure = "measurements.h5"
+```
+```python
+q = vm.spin_density(result.roots[0].wf)  # trace 2S, eigenvalues in [-1, 1], zero for a singlet
+```
+
 ### Orbital Quantum Information
 
 For one- and two-orbital reduced density matrices $\rho_i$ and $\rho_{ij}$:

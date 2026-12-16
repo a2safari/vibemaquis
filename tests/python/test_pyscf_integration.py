@@ -635,6 +635,45 @@ def test_make_rdm1s_against_fci(nelec: tuple[int, int], spin: int) -> None:
             solver.make_rdm1s(state, 4, (3, 1))
 
 
+@pytest.mark.parametrize("nelec,spin", [((2, 2), 0), ((2, 1), 1), ((3, 1), 2), ((4, 1), 3)])
+def test_spin_density_against_fci(nelec: tuple[int, int], spin: int) -> None:
+    """The native M = S spin density from the spin-free RDMs is rho_alpha - rho_beta of FCI."""
+    mol = gto.M(atom="H 0 0 0; H 0 0 1.1; H 0 0 2.3; H 0 0 3.6", basis="sto-3g", verbose=0)
+    mf = scf.RHF(mol).run()
+    h1 = mf.mo_coeff.T @ mf.get_hcore() @ mf.mo_coeff
+    eri = ao2mo.kernel(mol, mf.mo_coeff)
+    exact = fci.direct_spin1.FCI(mol)
+    exact.conv_tol = 1e-13
+    exact.conv_tol_residual = 1e-11
+    exact.max_space = 100
+    exact.lindep = 1e-24
+    exact = fci.addons.fix_spin_(exact, ss=(spin / 2) * (spin / 2 + 1), shift=1.0)
+    energy, ci = exact.kernel(h1, eri, 4, nelec)
+    assert exact.converged
+    solver = DMRGCI(
+        mol,
+        spin=spin,
+        max_bond_dims=(32,),
+        energy_tol=1e-12,
+        discarded_weight_cutoff=0.0,
+        davidson_tol=1e-12,
+        execution=vm.Execution(cpu_threads=1),
+    )
+    dmrg_energy, state = solver.kernel(h1, eri, 4, nelec)
+    assert abs(dmrg_energy - energy) < 1e-10
+    density = vm.spin_density(state.wf)
+    assert density.shape == (4, 4) and not density.flags.writeable
+    alpha, beta = fci.direct_spin1.make_rdm1s(ci, 4, nelec)
+    assert np.max(np.abs(density - (alpha - beta))) < 1e-8
+    assert abs(np.trace(density) - spin) < 1e-10
+    assert np.all(np.abs(np.linalg.eigvalsh(density)) <= 1 + 1e-10)
+    if spin == 0:
+        assert not density.any()
+    # The adapter's make_rdm1s (from the full 2-RDM) agrees with the native contraction.
+    alpha, beta = solver.make_rdm1s(state, 4, nelec)
+    assert np.max(np.abs(density - (alpha - beta))) < 1e-10
+
+
 def test_state_average_make_rdm1s() -> None:
     mf = _rhf("H 0 0 0; H 0 0 0.74")
     mc = mcscf.CASCI(mf, 2, 2)

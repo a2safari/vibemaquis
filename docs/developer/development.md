@@ -75,7 +75,7 @@ per-cut spin-resolved weights, dimensions and entropy. See the
 measurement. `vm.overlap(bra, ket)` returns the normalized overlap of compatible retained states.
 Runs and measurements take one `vm.Execution` (backend, GPU devices, CPU threads,
 memory: the settings of `[dmrg.execution]`); the default is the CPU with automatic threads.
-TOML selects `rdm1`, `rdm2`, `rdm12`, `rdm3`, `rdm3_fock` and `orb_q_info` explicitly,
+TOML selects `rdm1`, `rdm2`, `rdm12`, `rdm3`, `rdm3_fock`, `orb_q_info` and `spin_density` explicitly,
 with independent root pairs for `trdm12`, `trdm3` and `trdm3_fock`. Only Fock selectors
 require orbital energies. `measure.bond_dim` uses the same SVD routine on copies for high-rank
 measurements, without a checkpoint or additional DMRG sweeps. Results share `output.measure`;

@@ -64,6 +64,12 @@ and [HDF5 field reference](../user/output.md#hdf5-measurements).
 .. autoapifunction:: vibemaquis.selected_rdms
 ```
 
+## Spin density
+
+```{eval-rst}
+.. autoapifunction:: vibemaquis.spin_density
+```
+
 ## Orbital quantum information
 
 ```{eval-rst}

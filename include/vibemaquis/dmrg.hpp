@@ -693,6 +693,21 @@ using RDMIndex = std::variant<std::array<std::size_t, 6>, std::array<std::size_t
  */
 [[nodiscard]] VIBEMAQUIS_API RDM12 rdm12(const WF&, const Execution& execution = {});
 /**
+ * @brief Measure the spin-density matrix of the M = S member of a valid SU(2) WF.
+ *
+ * Returns `Q[p,q] = ⟨a†(p,α) a(q,α) − a†(p,β) a(q,β)⟩` for the highest-weight member of the
+ * multiplet, shape (L,L) in original FCIDUMP orbital order, without leaving the spin-adapted
+ * formalism: it is the partial trace of the spin-summed 2-RDM,
+ * `Q[p,q] = ((2 − N/2) G1[p,q] − Σ_k G2[p,k,k,q]) / (S + 1)`, with G1 and G2 as in rdm12().
+ * Only the L² 1-RDM and L³ exchange-contracted 2-RDM elements are measured. Its trace is 2S
+ * (the number of unpaired electrons), its eigenvalues lie in [−1, 1], and it is exactly zero
+ * for a singlet (no measurement is made). Another member M of the multiplet has `(M/S) Q`.
+ * @param execution Where the measurement runs; the default is the CPU with automatic lanes.
+ * @throws std::exception for an invalid or non-SU(2) state, contention, or numerical failure.
+ */
+[[nodiscard]] VIBEMAQUIS_API DenseRDMTensor spin_density(const WF&,
+                                                         const Execution& execution = {});
+/**
  * @brief Measure request-ordered selected SU(2) rank-3/rank-4 RDM elements.
  * @param execution Where the measurement runs; the default is the CPU with automatic lanes.
  * @return One value per input index in the same order.

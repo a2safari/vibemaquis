@@ -300,7 +300,8 @@ factors. Pre-sum and boundary contributions aggregate within nodes before exchan
 Explicit options require `output.measure`, with at least one enabled selector. All diagonal
 selectors default to `false`; nothing is measured implicitly. Names match the
 [Python measurement functions](../api/measurements.md). Densities are spin-summed and
-normalized, with orbital axes in original FCIDUMP order. Particle RDM sweeps use the
+normalized, except `spin_density`, which is the $\alpha-\beta$ difference of the $M=S$
+multiplet member; orbital axes follow the original FCIDUMP order. Particle RDM sweeps use the
 run's configured backend, devices, CPU threads and memory budget; orbital information
 uses its existing host implementation.
 
@@ -314,6 +315,7 @@ uses its existing host implementation.
 | `measure.rdm3` | boolean; `false` | Packed 3-RDM only; no Fock energies required. |
 | `measure.rdm3_fock` | boolean; `false` | Packed 3-RDM and Fock-contracted 4-RDM, as the Python tuple. Requires `fock_diagonal`; shares its 3-RDM with `rdm3`. |
 | `measure.orb_q_info` | boolean; `false` | Orbital entropies, mutual information and Fiedler ordering using the spin-multiplet average. |
+| `measure.spin_density` | boolean; `false` | [Spin-density matrix](features.md#spin-density) of the $M=S$ multiplet member, from the spin-summed 1- and 2-RDM. |
 | `measure.roots` | integer array; every root | Roots for enabled diagonal selectors: distinct, nonempty 0-based indices below `dmrg.roots.count`. Preserves request order. |
 
 #### Transition selectors
