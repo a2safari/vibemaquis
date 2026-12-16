@@ -51,6 +51,6 @@ void solve_state_avg(const Su2PreparedDMRG&, const DMRGOpts&, RootSetControl&, R
                      std::span<const std::span<const MpsTensor>> references = {});
 // Refinement of a state-averaged checkpoint (DMRGOpts::refinement): the checkpoint is the run
 // context's initial checkpoint.
-void solve_refinement(const Su2PreparedDMRG&, const DMRGOpts&, RootSetControl&, RunContext,
+void solve_refinement(const Su2PreparedDMRG&, const DMRGOpts&, RootSetControl&, const RunContext&,
                       DMRGResult&);
 } // namespace vibemaquis::dmrg_detail

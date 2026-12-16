@@ -222,7 +222,7 @@ void write_refined_checkpoint(dmrg_detail::ChkpRuntime& runtime,
 } // namespace
 
 void dmrg_detail::solve_refinement(const Su2PreparedDMRG& prepared, const DMRGOpts& opts,
-                                   RootSetControl& root_control, RunContext context,
+                                   RootSetControl& root_control, const RunContext& context,
                                    DMRGResult& output) {
     const auto nroots = opts.nroots;
     const auto* stored = context.initial_checkpoint;
