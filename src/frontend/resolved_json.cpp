@@ -81,6 +81,11 @@ void dmrg(std::ostringstream& out, const ResolvedConfiguration& config) {
         vm::detail::json_array(out, request.init_occ);
     else
         out << "null";
+    out << ",\"occ_bias\":";
+    if (request.init_method == vibemaquis::InitMethod::occ)
+        out << request.init_occ_bias;
+    else
+        out << "null";
     out << ",\"chkp\":";
     if (request.init_chkp.empty())
         out << "null";

@@ -1351,6 +1351,8 @@ TEST_CASE("schema solver defaults equal default C++ options",
     REQUIRE(
         schema::static_default<std::int64_t>(schema::FieldId::dmrg_init_ci_deas_excitation_level) ==
         opts.init_ci_deas_excitation_level);
+    REQUIRE(schema::static_default<double>(schema::FieldId::dmrg_init_occ_bias) ==
+            opts.init_occ_bias);
     REQUIRE(schema::static_default<std::string_view>(schema::FieldId::dmrg_init_method) ==
             "random");
     REQUIRE_FALSE(opts.warmup_bond_dim);
@@ -1395,9 +1397,13 @@ TEST_CASE("frontend resolves initial occupations in FCIDUMP order", "[frontend][
     values.orbital_order = std::vector<std::int64_t>{1, 0};
     const auto resolved = vm::frontend::resolve_configuration(data / "minimal.toml", values);
     REQUIRE(resolved.opts.init_occ == std::vector<double>{1.8, 0.2});
+    REQUIRE(resolved.opts.init_occ_bias == 0.1);
     REQUIRE(vm::frontend::resolved_configuration_to_json(resolved).find(
-                "\"init\":{\"method\":\"occ\",\"occ\":[1.8,0.20000000000000001]") !=
-            std::string::npos);
+                "\"init\":{\"method\":\"occ\",\"occ\":[1.8,0.20000000000000001],"
+                "\"occ_bias\":0.10000000000000001") != std::string::npos);
+    vm::frontend::apply_configuration_value(values, "dmrg.init.occ_bias", 0.0);
+    REQUIRE(vm::frontend::resolve_configuration(data / "minimal.toml", values).opts.init_occ_bias ==
+            0.0);
 }
 
 TEST_CASE("frontend initialization requires an explicit compatible method",
@@ -1441,9 +1447,19 @@ TEST_CASE("frontend initialization requires an explicit compatible method",
                         Catch::Matchers::ContainsSubstring("unknown TOML key dmrg.warmup"));
     REQUIRE_THROWS_WITH(resolve("[dmrg.init]\nmethod=\"occ\"\nocc=[1.0]\n"),
                         Catch::Matchers::ContainsSubstring("dmrg.init.occ length"));
+    // The default bias gives the triplet weight; occupations as given (zero bias) do not.
+    REQUIRE(resolve("[dmrg.init]\nmethod=\"occ\"\nocc=[2.0,0.0]\n[system]\nspin_twice=2\n")
+                .opts.init_occ_bias == 0.1);
+    REQUIRE_THROWS_WITH(resolve("[dmrg.init]\nmethod=\"occ\"\nocc=[2.0,0.0]\nocc_bias=0.0\n"
+                                "[system]\nspin_twice=2\n"),
+                        Catch::Matchers::ContainsSubstring("target sector has zero weight"));
     REQUIRE_THROWS_WITH(
-        resolve("[dmrg.init]\nmethod=\"occ\"\nocc=[2.0,0.0]\n[system]\nspin_twice=2\n"),
-        Catch::Matchers::ContainsSubstring("target sector has zero weight"));
+        resolve("[dmrg.init]\nocc_bias=0.1\n"),
+        Catch::Matchers::ContainsSubstring("dmrg.init.occ_bias requires dmrg.init.method = occ"));
+    for (const auto body : {"[dmrg.init]\nmethod=\"occ\"\nocc=[1.8,0.2]\nocc_bias=-0.1\n",
+                            "[dmrg.init]\nmethod=\"occ\"\nocc=[1.8,0.2]\nocc_bias=1.5\n"})
+        REQUIRE_THROWS_WITH(resolve(body), Catch::Matchers::ContainsSubstring(
+                                               "dmrg.init.occ_bias must be finite and in [0,1]"));
     auto values = minimal_values();
     values.restart = "unused.vmchk";
     values.init_method = "occ";

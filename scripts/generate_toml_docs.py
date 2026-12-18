@@ -98,7 +98,7 @@ def descriptors() -> list[tuple[str, str, str, str, str]]:
             default_text = f"`{default}`"
         elif default in ("IntegerArrayDefault{}", "FloatArrayDefault{}"):
             default_text = "`[]`"
-        elif re.fullmatch(r"\d+\.\d+e-\d+", default):
+        elif re.fullmatch(r"\d+\.\d+(?:e-\d+)?", default):
             default_text = f"`{default}`"
         else:
             raise RuntimeError(f"unknown default metadata for {key}: {default}")

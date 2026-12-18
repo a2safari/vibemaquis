@@ -390,6 +390,9 @@ void apply_configuration_value(ConfigurationValues& values, std::string_view key
     case FieldId::dmrg_init_occ:
         values.init_occ = reals();
         break;
+    case FieldId::dmrg_init_occ_bias:
+        values.init_occ_bias = real();
+        break;
     case FieldId::dmrg_max_bond_dims:
         values.max_bond_dims = integers();
         break;
@@ -800,6 +803,12 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
             throw ConfigurationError("dmrg.init.occ requires dmrg.init.method = occ: method is \"" +
                                      init_method + "\"");
         request.init_occ = values.init_occ.value_or(std::vector<double>{});
+        if (values.init_occ_bias && request.init_method != vibemaquis::InitMethod::occ)
+            throw ConfigurationError(
+                "dmrg.init.occ_bias requires dmrg.init.method = occ: method is \"" + init_method +
+                "\"");
+        request.init_occ_bias = values.init_occ_bias.value_or(
+            schema::static_default<double>(FieldId::dmrg_init_occ_bias));
         request.chkp.restart = output_path(base, values.restart, std::nullopt, "input.restart");
         request.max_bond_dims =
             schedule(values.max_bond_dims, FieldId::dmrg_max_bond_dims, "dmrg.bond_dims.max");
@@ -944,12 +953,14 @@ ResolvedConfiguration resolve_configuration_impl(const std::filesystem::path& to
             if (request.init_method == vibemaquis::InitMethod::occ) {
                 vibemaquis::dmrg_detail::validate_init_occ(request.init_occ, source.norb,
                                                            source.nelec);
+                vibemaquis::dmrg_detail::validate_init_occ_bias(request.init_occ_bias);
                 std::vector<vibemaquis::ReducedIndex> physical;
                 for (const auto irrep : orbital_point_groups(source))
                     physical.push_back(vibemaquis::LocalAlgebra{irrep}.physical_index());
                 (void)vibemaquis::make_charge_legal_bonds(
                     physical, {*sector.spin_twice, source.nelec, target_point_group(sector)}, 1U,
-                    request.init_occ);
+                    vibemaquis::dmrg_detail::bias_init_occ(request.init_occ, source.nelec,
+                                                           request.init_occ_bias));
             }
         } catch (const std::exception& error) {
             std::string message = error.what();

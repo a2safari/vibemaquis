@@ -218,6 +218,13 @@ allocate_cut_dimensions(std::span<const WideCount> exact, WideCount exact_total,
 
 void validate_init_occ(std::span<const double> occupations, std::size_t norb, int electrons);
 
+// The occupations mixed with the uniform occupation N/NORB, (1 - bias) n_i + bias N/NORB: the sum
+// stays N and, for 0 < bias <= 1 and 0 < N < 2 NORB, every value lies strictly inside (0,2), so
+// every charge-legal sector keeps a positive prior weight. Zero bias returns them unchanged.
+[[nodiscard]] std::vector<double> bias_init_occ(std::span<const double> occupations, int electrons,
+                                                double bias);
+void validate_init_occ_bias(double bias);
+
 // Initial per-sector reduced dimensions at every cut before neighbour
 // consistency: exact bounds d_q when their sum fits M, otherwise one state per
 // sector plus a largest-remainder apportionment of the rest (sum M, or the

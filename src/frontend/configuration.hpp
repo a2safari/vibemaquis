@@ -48,6 +48,7 @@ struct ConfigurationValues {
     std::optional<double> energy_tol, discarded_weight_cutoff;
     std::optional<std::int64_t> davidson_max_iterations;
     std::optional<double> davidson_tol;
+    std::optional<double> init_occ_bias;
     std::optional<std::string> init_method;
     std::optional<std::string> init_chkp;
     std::optional<std::int64_t> init_chkp_root;

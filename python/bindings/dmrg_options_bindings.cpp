@@ -503,17 +503,18 @@ void register_dmrg_options_bindings(nb::module_& module) {
         "__init__",
         [](PythonDMRGOpts* self, const nb::object& sector, const nb::object& orbital_order,
            const nb::object& fiedler_bond_dim, const std::string& init_method,
-           const nb::object& init_occ, const nb::object& init_ci_deas_excitation_level,
-           const nb::object& init_chkp, const nb::object& init_chkp_root,
-           const nb::object& checkpoint_start, const nb::object& max_bond_dims,
-           const nb::object& min_bond_dims, const nb::object& warmup_roots,
-           const nb::object& warmup_sweeps, const nb::object& warmup_bond_dim,
-           const nb::object& max_sweeps, const nb::object& energy_tol,
-           const nb::object& discarded_weight_cutoff, const nb::object& davidson_max_iterations,
-           const nb::object& davidson_tol, const nb::object& noise,
-           const nb::object& stability_check, const nb::object& execution, const nb::object& nroots,
-           const nb::object& excited_method, const nb::object& weights, const nb::object& restart,
-           const nb::object& chkp, const nb::object& extrapolate, const nb::object& refinement) {
+           const nb::object& init_occ, const nb::object& init_occ_bias,
+           const nb::object& init_ci_deas_excitation_level, const nb::object& init_chkp,
+           const nb::object& init_chkp_root, const nb::object& checkpoint_start,
+           const nb::object& max_bond_dims, const nb::object& min_bond_dims,
+           const nb::object& warmup_roots, const nb::object& warmup_sweeps,
+           const nb::object& warmup_bond_dim, const nb::object& max_sweeps,
+           const nb::object& energy_tol, const nb::object& discarded_weight_cutoff,
+           const nb::object& davidson_max_iterations, const nb::object& davidson_tol,
+           const nb::object& noise, const nb::object& stability_check, const nb::object& execution,
+           const nb::object& nroots, const nb::object& excited_method, const nb::object& weights,
+           const nb::object& restart, const nb::object& chkp, const nb::object& extrapolate,
+           const nb::object& refinement) {
             vibemaquis::DMRGOpts options{vibemaquis::FcidumpPath{""}, sector_value(sector)};
             if (!checkpoint_start.is_none()) {
                 if (!nb::isinstance<vibemaquis::CheckpointStart>(checkpoint_start))
@@ -573,6 +574,13 @@ void register_dmrg_options_bindings(nb::module_& module) {
             } else if (!init_occ.is_none()) {
                 throw value_error("init_occ requires init_method=occ");
             }
+            if (!init_occ_bias.is_none()) {
+                if (options.init_method != vibemaquis::InitMethod::occ)
+                    throw value_error("init_occ_bias requires init_method=occ");
+                options.init_occ_bias = finite_real(init_occ_bias, "init_occ_bias");
+                if (options.init_occ_bias < 0.0 || options.init_occ_bias > 1.0)
+                    throw value_error("init_occ_bias must be in [0,1]");
+            }
             if (!restart.is_none() && options.init_method != vibemaquis::InitMethod::random)
                 throw value_error("restart requires init_method=random and no init_occ");
             if (!max_bond_dims.is_none())
@@ -616,10 +624,11 @@ void register_dmrg_options_bindings(nb::module_& module) {
         },
         nb::kw_only(), nb::arg("sector") = nb::none(), nb::arg("orbital_order") = nb::none(),
         nb::arg("fiedler_bond_dim") = nb::none(), nb::arg("init_method") = "random",
-        nb::arg("init_occ") = nb::none(), nb::arg("init_ci_deas_excitation_level") = nb::none(),
-        nb::arg("init_chkp") = nb::none(), nb::arg("init_chkp_root") = nb::none(),
-        nb::arg("checkpoint_start") = nb::none(), nb::arg("max_bond_dims") = nb::none(),
-        nb::arg("min_bond_dims") = nb::none(), nb::arg("warmup_roots") = defaults.warmup_roots,
+        nb::arg("init_occ") = nb::none(), nb::arg("init_occ_bias") = nb::none(),
+        nb::arg("init_ci_deas_excitation_level") = nb::none(), nb::arg("init_chkp") = nb::none(),
+        nb::arg("init_chkp_root") = nb::none(), nb::arg("checkpoint_start") = nb::none(),
+        nb::arg("max_bond_dims") = nb::none(), nb::arg("min_bond_dims") = nb::none(),
+        nb::arg("warmup_roots") = defaults.warmup_roots,
         nb::arg("warmup_sweeps") = defaults.warmup_sweeps, nb::arg("warmup_bond_dim") = nb::none(),
         nb::arg("max_sweeps") = defaults.max_sweeps, nb::arg("energy_tol") = defaults.energy_tol,
         nb::arg("discarded_weight_cutoff") = defaults.discarded_weight_cutoff,
@@ -638,6 +647,9 @@ void register_dmrg_options_bindings(nb::module_& module) {
     opts.def_prop_ro("init_ci_deas_excitation_level", [](const PythonDMRGOpts& value) {
         return value.opts.init_ci_deas_excitation_level;
     });
+    opts.def_prop_ro(
+        "init_occ_bias", [](const PythonDMRGOpts& value) { return value.opts.init_occ_bias; },
+        "Weight of the uniform occupation mixed into init_occ.");
     opts.def_prop_ro(
         "warmup_roots", [](const PythonDMRGOpts& value) { return value.opts.warmup_roots; },
         "Equal-weight warm-up roots; one disables.");

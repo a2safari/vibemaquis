@@ -285,6 +285,7 @@ PreparedDMRGInput prepare_dmrg_input(DMRGOpts& opts, const ParsedInput* prepared
                     opts.init_chkp = path;
                     opts.init_method = InitMethod::chkp;
                     opts.init_occ.clear();
+                    opts.init_occ_bias = DMRGOpts{}.init_occ_bias;
                     opts.init_ci_deas_excitation_level = DMRGOpts{}.init_ci_deas_excitation_level;
                     opts.warmup_roots = 1U;
                     if (optional && opts.checkpoint_start->max_sweeps) {
@@ -453,6 +454,15 @@ void validate_common_request_controls(const DMRGOpts& opts) {
                               vm::base::text(static_cast<int>(opts.init_method)) +
                               ", dmrg.init.occ has " + vm::base::text(opts.init_occ.size()) +
                               " entries");
+    try {
+        validate_init_occ_bias(opts.init_occ_bias);
+    } catch (const std::invalid_argument& error) {
+        throw ValidationError(error.what());
+    }
+    if (opts.init_method != InitMethod::occ && opts.init_occ_bias != DMRGOpts{}.init_occ_bias)
+        throw ValidationError("dmrg.init.occ_bias requires dmrg.init.method = occ: bias " +
+                              vm::base::text(opts.init_occ_bias) + " with dmrg.init.method " +
+                              vm::base::text(static_cast<int>(opts.init_method)));
     if (opts.init_method == InitMethod::occ && opts.init_occ.empty())
         throw ValidationError("dmrg.init.occ is required with dmrg.init.method = occ: it is empty");
     if (opts.init_method != InitMethod::occ && !opts.init_occ.empty())

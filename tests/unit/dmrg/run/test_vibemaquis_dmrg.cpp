@@ -1239,6 +1239,8 @@ TEST_CASE("Random noise restores a pruned long-range singlet dimer", "[noise][pr
         opts.execution.cpu_threads = 1U;
         opts.init_method = api::InitMethod::occ;
         opts.init_occ = {2.0, 0.0, 0.0, 0.0};
+        // Occupations as given: the start is the pruned determinant path that noise restores.
+        opts.init_occ_bias = 0.0;
         opts.max_bond_dims = {8U};
         opts.min_bond_dims = {1U};
         opts.max_sweeps = 12U;

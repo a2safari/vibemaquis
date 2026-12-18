@@ -26,6 +26,7 @@
 #include <future>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -284,6 +285,15 @@ void SweepDriver::run(SweepDriverState& state) {
                                                       napplies));
                 }
             };
+            // Roots solved together are orthonormal in this bond's two-site space, which the
+            // neighbouring bonds bound: a start whose edge bonds hold one sector (integer
+            // dmrg.init.occ with dmrg.init.occ_bias = 0) leaves too few states for them.
+            if (initial.size() > basis.scalar_size())
+                throw std::runtime_error(
+                    "the two-site space holds " + vm::base::text(basis.scalar_size()) +
+                    " states, fewer than the " + vm::base::text(initial.size()) +
+                    " roots solved together; the initial bonds are too narrow (an integer "
+                    "dmrg.init.occ needs dmrg.init.occ_bias > 0)");
             auto& engine = route->sweep().engine();
             BatchedSolve solved;
             std::optional<double> stability_gap;

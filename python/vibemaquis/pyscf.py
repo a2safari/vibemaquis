@@ -242,7 +242,7 @@ class DMRGCI:
     Constructor controls are ``mol``; the ``max_bond_dims`` and ``min_bond_dims`` sweep schedules;
     ``max_sweeps``, ``energy_tol``, and ``discarded_weight_cutoff``; local Davidson
     limits ``davidson_max_iterations`` and ``davidson_tol``; the ``noise`` policy and
-    ``stability_check``; ``orbital_order``; ``init_method``, ``init_occ``,
+    ``stability_check``; ``orbital_order``; ``init_method``, ``init_occ``, ``init_occ_bias``,
     ``init_ci_deas_excitation_level``, ``init_chkp`` and ``init_chkp_root``;
     ``execution`` (backend, GPU devices and host lanes); the multi-root
     ``excited_method`` and its ``weights``; target
@@ -322,6 +322,7 @@ class DMRGCI:
         init_chkp: os.PathLike[str] | str | None = None,
         init_chkp_root: int | None = None,
         init_occ: Any = None,
+        init_occ_bias: float | None = None,
         init_ci_deas_excitation_level: int | None = None,
         execution: Any = None,
         excited_method: Any = _DEFAULTS.excited_method,
@@ -374,6 +375,9 @@ class DMRGCI:
                 occupations in the supplied active-orbital order, one finite value in [0,2]
                 per orbital, sum N within 1e-8 * max(1,N), with positive target weight.
                 Follow orbital reordering.
+            init_occ_bias: Weight t in [0,1] of the uniform occupation mixed into init_occ,
+                (1-t) n_i + t N/NORB (default 0.1; 0 uses init_occ as given); accepted only
+                with init_method="occ".
             execution: Optional :class:`Execution` for the solves and their RDMs; ``None``
                 runs on the CPU with automatic lanes. Its ``max_memory`` is replaced by
                 PySCF's ``max_memory`` (a warning says so when they differ).
@@ -439,6 +443,7 @@ class DMRGCI:
             init_chkp=init_chkp,
             init_chkp_root=init_chkp_root,
             init_occ=init_occ,
+            init_occ_bias=init_occ_bias,
             init_ci_deas_excitation_level=init_ci_deas_excitation_level,
             warmup_roots=self.warmup_roots,
             restart=restart,
@@ -447,6 +452,7 @@ class DMRGCI:
         self.init_chkp_root = initialization.init_chkp_root
         self.init_method = initialization.init_method
         self.init_occ = initialization.init_occ if self.init_method == "occ" else None
+        self.init_occ_bias = initialization.init_occ_bias
         self.init_ci_deas_excitation_level = initialization.init_ci_deas_excitation_level
         self.orbital_order = (
             orbital_order
@@ -846,6 +852,7 @@ class DMRGCI:
             init_chkp=self.init_chkp if init_method == "chkp" else None,
             init_chkp_root=self.init_chkp_root if init_method == "chkp" else None,
             init_occ=self.init_occ,
+            init_occ_bias=self.init_occ_bias if self.init_method == "occ" else None,
             init_ci_deas_excitation_level=(
                 self.init_ci_deas_excitation_level if self.init_method == "ci_deas" else None
             ),

@@ -104,7 +104,8 @@ order is reported.
 | `dmrg.init.method` | string; `"random"` | `"random"`, `"occ"`, `"ci_deas"` (fresh single-root ground states; no state-averaged warm-up) or `"chkp"` (new run from checkpoint). Restarts require `"random"` and no occupations. |
 | `dmrg.init.chkp` | string; absent | Checkpoint MPS path; required with `method = "chkp"`, rejected otherwise and with `input.restart`. |
 | `dmrg.init.chkp_root` | integer; absent | Zero-based checkpoint root for a single-root start; only with `method = "chkp"`. |
-| `dmrg.init.occ` | float array; absent | Required with `method = "occ"`, rejected otherwise. Spin-summed values in FCIDUMP order: length NORB, finite in [0,2], sum N within 1e-8 * max(1,N), positive target weight. Follow orbital reordering. |
+| `dmrg.init.occ` | float array; absent | Required with `method = "occ"`, rejected otherwise. Spin-summed values in FCIDUMP order: length NORB, finite in [0,2], sum N within 1e-8 * max(1,N), positive target weight after `occ_bias`. Follow orbital reordering. |
+| `dmrg.init.occ_bias` | float; `0.1` | Weight $t\in[0,1]$ of the uniform occupation mixed into `occ`, $n_i\to(1-t)\,n_i+t\,N/\mathrm{NORB}$; only with `method = "occ"`. The sum stays $N$ and every charge-legal sector keeps some initial states. `0` uses `occ` as given: integer values then restrict the start to one determinant path, which leaves too few edge states for several state-averaged roots and can trap one root. |
 | `dmrg.init.ci_deas_excitation_level` | integer; `2` | Nonnegative CI environment excitation limit; only with `method = "ci_deas"`. Raised when rank needs it. See [CI-DEAS](../developer/theory.md#610-ci-deas). |
 
 (warm-up)=
