@@ -106,8 +106,10 @@ dmrg_detail::Su2PreparedDMRG dmrg_detail::prepare_su2_dmrg(::vibemaquis::DMRGOpt
         for (std::size_t i = 0; i < parsed.integrals.norb; ++i)
             input.orbital_order.push_back(opts.orbital_order.empty() ? i : opts.orbital_order[i]);
         if (opts.init_method == InitMethod::occ) {
+            const auto biased = dmrg_detail::bias_init_occ(opts.init_occ, parsed.integrals.nelec,
+                                                           opts.init_occ_bias);
             for (const auto orbital : input.orbital_order)
-                prepared.init_occ_.push_back(opts.init_occ[orbital]);
+                prepared.init_occ_.push_back(biased[orbital]);
         }
         prepared.integral_identity_ = chkp_integral_identity(opts, parsed.integrals);
         for (std::size_t i = 0U; i < parsed.integrals.norb; ++i)

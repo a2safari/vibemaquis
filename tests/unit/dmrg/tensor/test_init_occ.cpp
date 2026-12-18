@@ -118,6 +118,44 @@ TEST_CASE("occupation prior integer occupations exclude zero-weight sectors", "[
     REQUIRE(dimension(bonds[2], ReducedCharge{0, 2, PG{}}) == 1U);
 }
 
+TEST_CASE("occupation bias mixes in the uniform occupation and keeps every legal sector",
+          "[occupations]") {
+    using dmrg_detail::bias_init_occ;
+    const std::array occupations{2.0, 0.0, 2.0};
+    REQUIRE(bias_init_occ(occupations, 4, 0.0) == std::vector<double>{2.0, 0.0, 2.0});
+    for (const auto bias : {1e-14, 0.1, 0.5, 1.0}) {
+        const auto biased = bias_init_occ(occupations, 4, bias);
+        REQUIRE(biased.size() == 3U);
+        double sum = 0.0;
+        for (std::size_t i = 0; i < biased.size(); ++i) {
+            REQUIRE(biased[i] > 0.0);
+            REQUIRE(biased[i] < 2.0);
+            REQUIRE(std::abs(biased[i] - ((1 - bias) * occupations[i] + bias * 4.0 / 3.0)) < 1e-15);
+            sum += biased[i];
+        }
+        REQUIRE(std::abs(sum - 4.0) < 1e-14);
+        REQUIRE_NOTHROW(dmrg_detail::validate_init_occ(biased, 3U, 4));
+    }
+    for (const auto bias : {-0.1, 1.1, std::numeric_limits<double>::quiet_NaN(),
+                            std::numeric_limits<double>::infinity()})
+        REQUIRE_THROWS_WITH(
+            bias_init_occ(occupations, 4, bias),
+            Catch::Matchers::StartsWith("dmrg.init.occ_bias must be finite and in [0,1]"));
+
+    // Integer occupations keep one sector per bond; a small bias restores every legal one, so
+    // the edge two-site spaces hold more states than one.
+    const auto physical = orbital_indices({1, 2, 3});
+    const ReducedCharge target{0, 4, PG{}};
+    const auto exact = make_charge_legal_bonds(physical, target, 64U);
+    for (const auto bias : {1e-14, 0.1}) {
+        const auto bonds =
+            make_charge_legal_bonds(physical, target, 64U, bias_init_occ(occupations, 4, bias));
+        REQUIRE(bonds.size() == exact.size());
+        for (std::size_t cut = 0; cut < bonds.size(); ++cut)
+            REQUIRE(bonds[cut].size() == exact[cut].size());
+    }
+}
+
 TEST_CASE("occupation prior rounding preserves a complete MPS path", "[occupations]") {
     const auto physical = orbital_indices({1, 2, 3, 1, 2, 3});
     const std::array occupations{1.9, 0.1, 1.0, 1.0, 0.1, 1.9};

@@ -218,6 +218,7 @@ def test_constructor_controls_reset_logger_and_dump_flags() -> None:
         "init_chkp",
         "init_chkp_root",
         "init_occ",
+        "init_occ_bias",
         "init_ci_deas_excitation_level",
         "execution",
         "excited_method",
@@ -1017,7 +1018,7 @@ def test_checkpoint_initialization_and_restart_schedule(
         solver.kernel(*_integrals(), 2, (1, 1))
     assert captured[-1].init_chkp == str(checkpoint)
     assert captured[-1].init_chkp_root == 1
-    solver = _solver(init_method="occ", init_occ=(1.8, 0.2), warmup_roots=2)
+    solver = _solver(init_method="occ", init_occ=(1.8, 0.2), init_occ_bias=0.3, warmup_roots=2)
     solver._latest = (
         str(checkpoint),
         "c1",
@@ -1028,6 +1029,7 @@ def test_checkpoint_initialization_and_restart_schedule(
     assert opts.init_method == "occ" and opts.checkpoint_start.path == str(checkpoint)
     assert opts.restart is None and opts.init_chkp_root is None
     assert opts.init_occ == (1.8, 0.2) and opts.warmup_roots == 2
+    assert opts.init_occ_bias == pytest.approx(0.3)
 
 
 @pytest.mark.parametrize("approximate", [False, True])

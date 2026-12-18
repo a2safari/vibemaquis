@@ -114,7 +114,9 @@ Run it: [`examples/polyene_orbital_order.py`](https://github.com/qcscine/vibemaq
 Random MPS by default. Choose one initialization method; see the
 {ref}`initialization controls <initialization>` for details.
 
-**Occupations:** use supplied orbital occupations.
+**Occupations:** use supplied orbital occupations. By default 10 % of the uniform occupation is
+mixed in (`occ_bias = 0.1`), so integer occupations, such as a Hartree–Fock or high-spin reference,
+also start several state-averaged roots and do not trap one root in a single determinant.
 
 ```toml
 [dmrg.init]

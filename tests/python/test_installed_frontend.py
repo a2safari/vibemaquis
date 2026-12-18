@@ -1219,6 +1219,11 @@ def test_init_occ_from_toml_and_direct_run(tmp_path: Path) -> None:
     path.write_text('[input]\nfcidump="tiny.fcidump"\n[dmrg.init]\nmethod="occ"\nocc=[1.8,0.2]\n')
     opts = vm.DMRGOpts.from_toml(path)
     assert opts.init_occ == (1.8, 0.2)
+    assert opts.init_occ_bias == pytest.approx(0.1)
+    assert vm.DMRGOpts.from_toml(path, {"dmrg.init.occ_bias": 0.0}).init_occ_bias == 0.0
+    assert vm.DMRGOpts(
+        init_method="occ", init_occ=(2.0, 0.0), init_occ_bias=0.25
+    ).init_occ_bias == (0.25)
     direct = vm.run(
         source,
         vm.DMRGOpts(init_method="occ", init_occ=(1.8, 0.2), max_bond_dims=(3,)),
@@ -1262,6 +1267,15 @@ def test_init_occ_from_toml_and_direct_run(tmp_path: Path) -> None:
         ),
         ({"init_occ": (1.8, 0.2)}, "init_occ requires"),
         ({"init_occ": ()}, "init_occ requires"),
+        ({"init_occ_bias": 0.1}, "init_occ_bias requires init_method=occ"),
+        (
+            {"init_method": "occ", "init_occ": (1.8, 0.2), "init_occ_bias": 1.5},
+            r"init_occ_bias must be in \[0,1\]",
+        ),
+        (
+            {"init_method": "occ", "init_occ": (1.8, 0.2), "init_occ_bias": -0.1},
+            r"init_occ_bias must be in \[0,1\]",
+        ),
         (
             {
                 "init_method": "occ",

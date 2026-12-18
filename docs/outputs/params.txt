@@ -9,6 +9,7 @@
   dmrg.init.chkp_root                     integer        absent                Checkpoint root for a single-root start.
   dmrg.init.occ                           float array    absent                Spin-summed occupations in FCIDUMP orbital order for initial sector allocation.
   dmrg.init.ci_deas_excitation_level      integer        2                     Environment CI excitation level.
+  dmrg.init.occ_bias                      float          0.1                   Weight of the uniform occupation mixed into occ.
   dmrg.bond_dims.max                      integer array  [64, 128, 256, 512]   Bond-dimension cap schedule (multiplets).
   dmrg.bond_dims.min                      integer array  [1]                   Bond-dimension floor schedule (multiplets).
   dmrg.init.warmup.roots                  integer        1                     State-averaged warm-up root count.

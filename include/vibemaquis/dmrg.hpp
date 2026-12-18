@@ -221,6 +221,12 @@ struct DMRGOpts {
     /// Spin-summed occupations in input FCIDUMP order: one finite value in [0,2] per orbital,
     /// summing to N within 1e-8 * max(1,N), with positive target prior weight.
     std::vector<double> init_occ;
+    /// Weight t in [0,1] of the uniform occupation N/NORB mixed into init_occ before the bonds are
+    /// allocated, n_i -> (1 - t) n_i + t N/NORB. A positive t keeps every charge-legal sector in
+    /// the initial bonds, so integer occupations do not restrict the start to one determinant
+    /// path (which leaves fewer edge states than state-averaged roots). Zero uses init_occ as
+    /// given. Nondefault values require init_method == InitMethod::occ.
+    double init_occ_bias = 0.1;
     /// Required only with init_method == InitMethod::chkp: input checkpoint path.
     std::string init_chkp;
     /// Optional zero-based checkpoint root; requires chkp initialization and a single-root run.

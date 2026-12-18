@@ -47,6 +47,7 @@ enum class FieldId {
     dmrg_init_chkp_root,
     dmrg_init_occ,
     dmrg_init_ci_deas_excitation_level,
+    dmrg_init_occ_bias,
     dmrg_max_bond_dims,
     dmrg_min_bond_dims,
     dmrg_init_warmup_roots,
@@ -195,6 +196,11 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
         "dmrg.init", "ci_deas_excitation_level", ValueCategory::integer, std::int64_t{2},
         "Environment CI excitation level.",
         "Nonnegative integer; only with dmrg.init.method = ci_deas. Raised when rank needs it."},
+    Descriptor{FieldId::dmrg_init_occ_bias, "dmrg.init.occ_bias", "dmrg.init", "occ_bias",
+               ValueCategory::floating, 0.1, "Weight of the uniform occupation mixed into occ.",
+               "Finite and in [0,1]; only with dmrg.init.method = occ. Uses (1-t) n_i + t N/NORB, "
+               "which keeps the sum and gives every charge-legal sector a positive weight; 0 uses "
+               "occ as given, where integer values restrict the start to one determinant path."},
     Descriptor{FieldId::dmrg_max_bond_dims, "dmrg.bond_dims.max", "dmrg.bond_dims", "max",
                ValueCategory::integer_array, IntegerArrayDefault{default_max_bond_dims},
                "Bond-dimension cap schedule (multiplets).",

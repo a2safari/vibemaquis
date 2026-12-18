@@ -1721,14 +1721,22 @@ TEST_CASE("occupation prior follows explicit orbital order at preparation", "[oc
     request.init_method = vibemaquis::InitMethod::occ;
     request.init_occ = {1.8, 0.2};
     request.orbital_order = {1U, 0U};
-    vibemaquis::InputSummary input;
-    const auto prepared = vibemaquis::dmrg_detail::prepare_su2_dmrg(
-        request,
-        vibemaquis::dmrg_detail::prepare_dmrg_input(request, nullptr,
-                                                    vibemaquis::dmrg_detail::root_method(request)),
-        input);
-    REQUIRE(std::vector<double>(prepared.init_occ().begin(), prepared.init_occ().end()) ==
-            std::vector<double>{0.2, 1.8});
+    const auto prepare = [&] {
+        vibemaquis::InputSummary input;
+        const auto prepared = vibemaquis::dmrg_detail::prepare_su2_dmrg(
+            request,
+            vibemaquis::dmrg_detail::prepare_dmrg_input(
+                request, nullptr, vibemaquis::dmrg_detail::root_method(request)),
+            input);
+        return std::vector<double>(prepared.init_occ().begin(), prepared.init_occ().end());
+    };
+    // The default bias mixes in the uniform occupation N/NORB = 1 before reordering.
+    const auto biased = prepare();
+    REQUIRE(biased.size() == 2U);
+    REQUIRE_THAT(biased[0], WithinAbs(0.9 * 0.2 + 0.1, 1e-15));
+    REQUIRE_THAT(biased[1], WithinAbs(0.9 * 1.8 + 0.1, 1e-15));
+    request.init_occ_bias = 0.0;
+    REQUIRE(prepare() == std::vector<double>{0.2, 1.8});
     request.chkp.restart = "unused.vmchk";
     request.init_method = vibemaquis::InitMethod::occ;
     request.init_occ = {std::numeric_limits<double>::quiet_NaN()};
@@ -1756,9 +1764,64 @@ TEST_CASE("occupation prior is validated at the C++ run boundary", "[occupations
     request.init_method = vibemaquis::InitMethod::occ;
     request.init_occ = {2.0, 0.0};
     request.sector.spin_twice = 2;
+    // The default bias gives the triplet a positive weight; occupations as given do not.
+    const auto biased = vibemaquis::run(request);
+    INFO(biased.message);
+    REQUIRE(biased.status == vibemaquis::Status::converged);
+    request.init_occ_bias = 0.0;
     const auto result = vibemaquis::run(request);
     REQUIRE(result.status == vibemaquis::Status::validation_failed);
     REQUIRE(result.message.find("target sector has zero weight") != std::string::npos);
+    for (const auto bias : {-0.1, 1.5, std::numeric_limits<double>::quiet_NaN()}) {
+        request.init_occ_bias = bias;
+        const auto rejected = vibemaquis::run(request);
+        REQUIRE(rejected.status == vibemaquis::Status::validation_failed);
+        REQUIRE(rejected.message.find("dmrg.init.occ_bias must be finite and in [0,1]") !=
+                std::string::npos);
+    }
+    request.init_method = vibemaquis::InitMethod::random;
+    request.init_occ.clear();
+    request.init_occ_bias = 0.5;
+    const auto random = vibemaquis::run(request);
+    REQUIRE(random.status == vibemaquis::Status::validation_failed);
+    REQUIRE(random.message.find("dmrg.init.occ_bias requires dmrg.init.method = occ") !=
+            std::string::npos);
+}
+
+TEST_CASE("integer occupations start state-averaged roots with the default bias",
+          "[occupations][state_avg]") {
+    // The closed-shell edge orbitals of an integer occupation leave a one-state two-site space
+    // at bond 0 without the bias, too few for three state-averaged roots.
+    vibemaquis::DMRGOpts request{
+        vibemaquis::FcidumpPath{VM_TEST_SOURCE_DIR "/tests/data/c2-ccpvdz-cas66.fcidump"},
+        vibemaquis::Su2Sector{0}};
+    request.execution.cpu_threads = 1U;
+    request.max_bond_dims = {64U}; // exact for CAS(6,6), so every start reaches the same roots
+    request.nroots = 3U;
+    request.excited_method = vibemaquis::MultiRootMethod::state_avg;
+    const auto reference = vibemaquis::run(request);
+    INFO(reference.message);
+    REQUIRE(reference.status == vibemaquis::Status::converged);
+    request.init_method = vibemaquis::InitMethod::occ;
+    request.init_occ = {2.0, 2.0, 2.0, 0.0, 0.0, 0.0};
+    for (const bool fiedler : {false, true}) {
+        INFO("fiedler " << fiedler);
+        request.fiedler_order = fiedler;
+        request.fiedler_bond_dim = fiedler ? std::optional<std::size_t>{16U} : std::nullopt;
+        request.init_occ_bias = vibemaquis::DMRGOpts{}.init_occ_bias;
+        const auto result = vibemaquis::run(request);
+        INFO(result.message);
+        REQUIRE(result.status == vibemaquis::Status::converged);
+        REQUIRE(result.roots.size() == 3U);
+        for (std::size_t root = 0; root < 3U; ++root)
+            REQUIRE_THAT(*result.roots[root].energy,
+                         WithinAbs(*reference.roots[root].energy, 1e-8));
+        request.init_occ_bias = 0.0;
+        const auto narrow = vibemaquis::run(request);
+        REQUIRE(narrow.status == vibemaquis::Status::runtime_failed);
+        REQUIRE(narrow.message.find("fewer than the 3 roots solved together") != std::string::npos);
+        REQUIRE(narrow.message.find("dmrg.init.occ_bias > 0") != std::string::npos);
+    }
 }
 
 TEST_CASE("occupation prior initializes sequential state-averaged and warm-up roots",

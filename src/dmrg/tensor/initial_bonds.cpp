@@ -614,6 +614,23 @@ void validate_init_occ(std::span<const double> occupations, std::size_t norb, in
                                     vm::base::text(electrons));
 }
 
+void validate_init_occ_bias(double bias) {
+    if (!std::isfinite(bias) || bias < 0 || bias > 1)
+        throw std::invalid_argument("dmrg.init.occ_bias must be finite and in [0,1]: got " +
+                                    vm::base::text(bias));
+}
+
+std::vector<double> bias_init_occ(std::span<const double> occupations, int electrons, double bias) {
+    validate_init_occ_bias(bias);
+    std::vector<double> biased(occupations.begin(), occupations.end());
+    if (bias == 0 || biased.empty())
+        return biased;
+    const double uniform = static_cast<double>(electrons) / static_cast<double>(biased.size());
+    for (auto& value : biased)
+        value = std::clamp((1 - bias) * value + bias * uniform, 0.0, 2.0);
+    return biased;
+}
+
 // §5: allocate_cut_dimensions applied to the exact table of every cut.
 std::vector<ReducedIndex>
 allocate_initial_bond_sectors(std::span<const ReducedIndex> physical_indices, ReducedCharge target,

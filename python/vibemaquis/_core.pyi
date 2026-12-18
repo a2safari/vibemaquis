@@ -178,6 +178,7 @@ class DMRGOpts:
         fiedler_bond_dim: int | None = None,
         init_method: Literal["random", "occ", "ci_deas", "chkp"] = "random",
         init_occ: Iterable[float] | None = None,
+        init_occ_bias: float | None = None,
         init_ci_deas_excitation_level: int | None = None,
         init_chkp: str | PathLike[str] | None = None,
         init_chkp_root: int | None = None,
@@ -208,6 +209,7 @@ class DMRGOpts:
         """Create direct-run options; cross-field validation occurs during run().
 
         init_ci_deas_excitation_level defaults to 2; only accepted with init_method="ci_deas".
+        init_occ_bias defaults to 0.1; only accepted with init_method="occ".
         """
         ...
 
@@ -249,6 +251,12 @@ class DMRGOpts:
         """Spin-summed occupations in FCIDUMP order: NORB finite values in [0,2], sum N
         within 1e-8 * max(1,N), and positive target weight. Follow reordering. Required
         with init_method=occ; empty otherwise. Rejected on restart."""
+        ...
+    @property
+    def init_occ_bias(self) -> float:
+        """Weight t in [0,1] of the uniform occupation N/NORB mixed into init_occ,
+        (1-t) n_i + t N/NORB, so that every charge-legal sector starts with some states
+        (default 0.1; 0 uses init_occ as given)."""
         ...
     @property
     def max_bond_dims(self) -> tuple[int, ...]:
