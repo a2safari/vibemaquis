@@ -47,7 +47,8 @@ Sequential excited states are experimental.
 ```
 
 **Refinement:** optimizes the roots of a converged state-averaged checkpoint again, root by
-root or in groups; see the {ref}`refinement rules <refinement>`.
+root or in groups. Finished groups are saved and measured at once, and an interrupted
+refinement resumes after them; see the {ref}`refinement rules <refinement>`.
 
 ```toml
 [dmrg.init]

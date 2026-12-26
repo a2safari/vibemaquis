@@ -11,7 +11,7 @@ pyscf = pytest.importorskip("pyscf", reason="PySCF molecular extra is not instal
 version = tuple(int(part) for part in pyscf.__version__.split(".")[:3])
 if not ((2, 13, 1) <= version < (3, 0, 0)):
     pytest.skip("molecular gates require supported PySCF 2.x", allow_module_level=True)
-from pyscf import ao2mo, fci, gto, mcscf, scf  # noqa: E402
+from pyscf import ao2mo, fci, gto, mcscf, scf, tools  # noqa: E402
 import vibemaquis as vm  # noqa: E402
 import vibemaquis.pyscf as adapter  # noqa: E402
 from vibemaquis.pyscf import DMRGCI, DMRGSCF  # noqa: E402
@@ -985,3 +985,81 @@ def test_dmrgscf_forwards_solver_keywords() -> None:
     assert solver.max_sweeps == 3 and tuple(solver.noise) == (1e-3,)
     assert tuple(solver.orbital_order) == (1, 0) and solver.extrapolate == "auto"
     assert DMRGSCF(mf, 2, 2, maxM=8).fcisolver.max_sweeps == DMRGCI().max_sweeps
+
+
+@pytest.fixture(scope="module")
+def sa_casscf_doublets(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    """Bent HCO at its three-doublet SA-CASSCF(7,7) orbitals, with the exact CI states."""
+    mol = gto.M(atom="C 0 0 0; O 0 0 1.35; H 1.05 0.15 -0.55", basis="sto-3g", spin=1, verbose=0)
+    mf = scf.ROHF(mol).run()
+    mc = mcscf.CASSCF(mf, 7, 7)
+    fci.addons.fix_spin_(mc.fcisolver, shift=1.0, ss=0.75)
+    mc = mcscf.state_average_(mc, [1 / 3] * 3)
+    mc.conv_tol = 1e-9
+    mc.kernel()
+    assert mc.converged
+    h1, ecore = mc.get_h1eff()
+    eri = ao2mo.restore(1, mc.get_h2eff(), 7)
+    path = tmp_path_factory.mktemp("sa-casscf") / "hco.fcidump"
+    tools.fcidump.from_integrals(str(path), h1, eri, 7, 7, nuc=ecore, ms=1, tol=1e-16)
+    exact = fci.addons.fix_spin_(fci.direct_spin1.FCI(), shift=1.0, ss=0.75)
+    exact.conv_tol = 1e-13
+    _, vectors = exact.kernel(h1, eri, 7, (4, 3), nroots=3, pspace_size=1300)
+    states = []
+    for ci in vectors:
+        assert fci.spin_op.spin_square(ci, 7, (4, 3))[0] == pytest.approx(0.75, abs=1e-6)
+        alpha, beta = exact.make_rdm1s(ci, 7, (4, 3))
+        one, two = exact.make_rdm12(ci, 7, (4, 3))
+        energy = ecore + np.sum(h1 * one) + 0.5 * np.sum(eri * two)
+        states.append(SimpleNamespace(energy=energy, one=one, two=two, spin=alpha - beta))
+    return SimpleNamespace(path=path, h1=h1, eri=eri, ecore=ecore, states=states)
+
+
+@pytest.mark.parametrize("bond_dim", [16, 200], ids=["truncated", "exact"])
+def test_refined_sa_casscf_roots_stop_at_the_default_tolerance_with_rdms(
+    sa_casscf_doublets: SimpleNamespace, tmp_path: Path, bond_dim: int
+) -> None:
+    system = sa_casscf_doublets
+    common: dict[str, Any] = dict(
+        sector=vm.SU2Sector(1), nroots=3, execution=vm.Execution(cpu_threads=1)
+    )
+    # A truncated start, so that every root needs several sweeps. No tolerance is given.
+    vm.run(system.path, vm.DMRGOpts(**common, max_bond_dims=(16,), chkp=tmp_path / "sa.h5"))
+    opts = vm.DMRGOpts(
+        **common,
+        max_bond_dims=(bond_dim,),
+        init_method="chkp",
+        init_chkp=tmp_path / "sa.h5",
+        refinement=True,
+        chkp=tmp_path / "refined.h5",
+    )
+    assert opts.energy_tol == 1e-8
+    result = vm.run(system.path, opts)
+    assert result.status == vm.Status.CONVERGED
+    assert [root.refinement_group for root in result.roots] == [0, 1, 2]
+    for index, (root, exact) in enumerate(zip(result.roots, system.states, strict=True)):
+        assert root.status == vm.Status.CONVERGED
+        assert root.energy < root.state_avg_energy - 1e-4
+        # The next root starts after the first right-to-left sweep (odd index) whose energy is
+        # within energy_tol of the previous one in that direction: neither earlier nor later.
+        energies = [sweep.objective for sweep in root.sweeps]
+        met = [
+            i
+            for i in range(3, len(energies), 2)
+            if abs(energies[i] - energies[i - 2]) <= opts.energy_tol
+        ]
+        assert met == [len(energies) - 1]
+        for wf in (root.wf, vm.load_wf(tmp_path / "refined.h5", index)):
+            one, two = vm.rdm12(wf)
+            spin = vm.spin_density(wf)
+            assert np.trace(one) == pytest.approx(7.0, abs=1e-10)
+            np.testing.assert_allclose(np.einsum("pqrr->pq", two), 6 * one, atol=1e-10)
+            energy = system.ecore + np.sum(system.h1 * one) + 0.5 * np.sum(system.eri * two)
+            assert energy == pytest.approx(root.energy, abs=1e-9)
+            assert np.trace(spin) == pytest.approx(1.0, abs=1e-10)
+            assert np.max(np.abs(spin - spin.T)) < 1e-10
+            if bond_dim == 200:
+                assert root.energy == pytest.approx(exact.energy, abs=1e-8)
+                np.testing.assert_allclose(one, exact.one, atol=1e-4)
+                np.testing.assert_allclose(two, exact.two, atol=1e-4)
+                np.testing.assert_allclose(spin, exact.spin, atol=1e-4)

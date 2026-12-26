@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dmrg/run/refined_roots.hpp"
 #include "dmrg/runtime/telemetry.hpp"
 #include "io/checkpoint.hpp"
 
@@ -20,6 +21,9 @@ struct ChkpRoots {
     CheckpointMethod method = CheckpointMethod::sequential;
     std::size_t nroots = 1U;
     std::vector<double> weights; // state averaging: normalized
+    // A refinement keeps the checkpoint's roots and starts every later one at sweep 0: the
+    // warnings about a continued sweep count do not apply.
+    bool refinement = false;
 };
 
 struct ChkpRuntime {
@@ -40,6 +44,8 @@ struct ChkpRuntime {
     // What a restart does that the run's options do not show (run warnings).
     std::vector<RunWarning> restart_warnings;
     std::function<void(std::string_view)> result_commit;
+    // Called after each refined group, once its checkpoint is written.
+    RefinedRootsCommit refined_commit;
 };
 
 [[nodiscard]] ChkpRuntime make_chkp_runtime(const ChkpOpts*, const FcidumpSource*);

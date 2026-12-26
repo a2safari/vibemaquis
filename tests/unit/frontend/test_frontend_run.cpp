@@ -874,6 +874,106 @@ TEST_CASE("spin-density selector publishes the public M = S spin density of sele
     }
 }
 
+TEST_CASE("the frontend measures a root's rdm3 as a diagonal pair",
+          "[frontend][run][measurements]") {
+    // A diagonal pair needs only the elements its symmetry leaves: fewer than a transition pair.
+    const TemporaryDirectory directory;
+    auto config = h4_measurement_configuration(2);
+    config.opts.excited_method = vibemaquis::MultiRootMethod::state_avg;
+    config.measurements_output = directory.path() / "measurements.h5";
+    config.measure_rdm3 = true;
+    config.measure_trdm3 = {{1U, 0U}};
+    std::ostringstream human;
+    std::string serialized;
+    REQUIRE(vibemaquis::published(
+        vm::frontend::execute_configuration(config, human, {}, &serialized).status));
+    std::vector<std::size_t> diagonal, transition;
+    for (const auto& timing : YAML::Load(serialized)["measurement_timing"])
+        (timing["kind"].as<std::string>() == "rdm3" ? diagonal : transition)
+            .push_back(timing["counts"]["pairs"].as<std::size_t>());
+    REQUIRE(diagonal.size() == 2U);
+    REQUIRE(transition.size() == 1U);
+    REQUIRE(diagonal[0] < transition[0]);
+    REQUIRE(diagonal[1] < transition[0]);
+}
+
+TEST_CASE("a killed refinement leaves its finished roots measured and resumes to the same file",
+          "[frontend][run][measurements][refinement]") {
+    const TemporaryDirectory directory;
+    auto config = h4_measurement_configuration(4);
+    config.opts.excited_method = vibemaquis::MultiRootMethod::state_avg;
+    config.opts.execution.cpu_threads = 1U;
+    config.opts.chkp.output = directory.path() / "averaged.h5";
+    std::ostringstream human;
+    REQUIRE(vibemaquis::published(vm::frontend::execute_configuration(config, human).status));
+
+    config.opts.init_method = vibemaquis::InitMethod::chkp;
+    config.opts.init_chkp = config.opts.chkp.output->string();
+    config.opts.refinement = {{0U, 0U}, {1U, 2U}, {3U, 3U}};
+    config.fock_diagonal = {-0.6, -0.2, 0.1, 0.4};
+    config.measure_roots = {3U, 0U, 1U}; // rows keep this order, not the refinement's
+    config.measure_rdm12 = true;
+    config.measure_rdm3_fock = true;
+    config.measure_spin_density = true;
+    config.measure_orb_q_info = true;
+    config.measure_trdm12 = {{3U, 0U}, {1U, 0U}};
+    const auto outputs = [&](const char* name) {
+        config.opts.chkp.output = directory.path() / (std::string(name) + ".chkp.h5");
+        config.measurements_output = directory.path() / (std::string(name) + ".rdms.h5");
+        return *config.measurements_output;
+    };
+    const auto whole = outputs("whole");
+    const auto complete = vm::frontend::execute_configuration(config, human);
+    INFO(complete.message);
+    REQUIRE(vibemaquis::published(complete.status));
+
+    // The process dies as it begins root 3: roots 0 to 2 are refined, saved and measured.
+    const auto resumed = outputs("resumed");
+    const auto child = ::fork();
+    REQUIRE(child >= 0);
+    if (child == 0) {
+        (void)vm::frontend::execute_configuration(config, human, [](std::string_view event) {
+            const auto node = YAML::Load(std::string(event));
+            if (node["stage"].as<std::string>() == "root_begin" &&
+                node["root_index"].as<std::size_t>() == 3U)
+                ::_exit(73);
+        });
+        ::_exit(74);
+    }
+    int status = 0;
+    REQUIRE(::waitpid(child, &status, 0) == child);
+    REQUIRE(WIFEXITED(status));
+    REQUIRE(WEXITSTATUS(status) == 73);
+    const std::vector<const char*> datasets{"rdm1/values",        "rdm2/values", "trdm12/rdm1",
+                                            "trdm12/rdm2",        "rdm3/values", "rdm3_fock/values",
+                                            "spin_density/values"};
+    for (const auto* name : datasets) {
+        INFO(name);
+        const auto partial = read_dataset(resumed, name);
+        const auto all = read_dataset(whole, name);
+        // The requested rows but the first, which needs root 3.
+        const auto rows = dataset_shape(whole, name).front();
+        REQUIRE(dataset_shape(resumed, name).front() == rows - 1U);
+        const auto row = all.size() / rows;
+        REQUIRE(partial.size() == all.size() - row);
+        for (std::size_t i = 0U; i < partial.size(); ++i)
+            REQUIRE(partial[i] == Catch::Approx(all[row + i]).margin(1.0e-10));
+    }
+
+    config.opts.chkp.restart = config.opts.chkp.output;
+    const auto result = vm::frontend::execute_configuration(config, human);
+    INFO(result.message);
+    REQUIRE(vibemaquis::published(result.status));
+    REQUIRE(result.restart == vibemaquis::RestartKind::continued);
+    for (const auto* name : datasets) {
+        INFO(name);
+        const auto actual = read_dataset(resumed, name), expected = read_dataset(whole, name);
+        REQUIRE(dataset_shape(resumed, name) == dataset_shape(whole, name));
+        for (std::size_t i = 0U; i < expected.size(); ++i)
+            REQUIRE(actual[i] == Catch::Approx(expected[i]).margin(1.0e-6));
+    }
+}
+
 TEST_CASE("frontend SVD compression matches public measurements on selected retained roots",
           "[frontend][run][measurements][compression]") {
     const bool checkpoint = GENERATE(false, true);

@@ -1,0 +1,34 @@
+# Mn3O4 CAS(9,9): refines the four quartets of mn3o4-state-avg.toml one after another, with the
+# density matrices of each. Run that input first:
+#
+#   vibemaquis examples/mn3o4-state-avg.toml
+#   vibemaquis examples/mn3o4-refinement.toml
+#
+# Each root is saved to output.chkp and measured into output.measure as soon as it is refined. If
+# the run is interrupted, uncomment input.restart and run it again: it keeps the finished roots
+# and goes on with the next one.
+[input]
+fcidump = "mn3o4_cas99.fcidump"
+# restart = "mn3o4-refinement.chkp.h5"
+
+[dmrg.init]
+method = "chkp"
+chkp = "mn3o4-state-avg.chkp.h5"
+
+[dmrg.bond_dims]
+max = [512]   # holds the CAS(9,9) quartet space exactly
+
+[dmrg.davidson]
+tol = 1e-7   # nearly degenerate roots: the density matrices need more than the energies
+
+[dmrg.roots]
+count = 4
+refinement = [0, 1, 2, 3]
+
+[measure]
+rdm12 = true
+spin_density = true
+
+[output]
+chkp = "mn3o4-refinement.chkp.h5"
+measure = "mn3o4-refinement.rdms.h5"   # /rdm1/values, /rdm2/values, /spin_density/values

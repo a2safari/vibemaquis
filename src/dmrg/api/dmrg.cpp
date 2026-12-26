@@ -433,7 +433,8 @@ namespace {
 DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
                     dmrg_detail::ScalarPhaseTiming* phase_timing,
                     const std::function<void(std::string_view)>& result_commit = {},
-                    std::string_view result_configuration = {}) noexcept;
+                    std::string_view result_configuration = {},
+                    const dmrg_detail::RefinedRootsCommit& refined_commit = {}) noexcept;
 
 // What the request leaves to the FCIDUMP and a pre-run: the spin (absent: |MS2|) and, for
 // fiedler_order with no orbital_order, the Fiedler order (a restart keeps its checkpoint's).
@@ -547,7 +548,8 @@ void record_failure(DMRGResult& output, std::exception_ptr error) noexcept {
 DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
                     dmrg_detail::ScalarPhaseTiming* phase_timing,
                     const std::function<void(std::string_view)>& result_commit,
-                    std::string_view result_configuration) noexcept {
+                    std::string_view result_configuration,
+                    const dmrg_detail::RefinedRootsCommit& refined_commit) noexcept {
     dmrg_detail::OperationScope operation(OperationPhase::cleanup);
     const auto started = Clock::now();
     const auto finish = [&] { dmrg_detail::record_operation(output, operation.snapshot()); };
@@ -580,6 +582,7 @@ DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
             auto runtime = dmrg_detail::make_chkp_runtime(&opts.chkp, &opts.source);
             dmrg_detail::initialize_result_session(runtime, phase_timing, result_commit,
                                                    result_configuration);
+            runtime.refined_commit = refined_commit;
             dmrg_detail::RootSetControl root_control(started, opts.progress_callback);
             auto prepared =
                 dmrg_detail::prepare_su2_dmrg(opts, std::move(input_request), output.input);
@@ -694,12 +697,13 @@ DMRGResult detail::DMRGFrontendAccess::run_validated(const DMRGOpts& opts,
 DMRGResult
 detail::DMRGFrontendAccess::run(const DMRGOpts& opts, dmrg_detail::ScalarPhaseTiming* phase_timing,
                                 const std::function<void(std::string_view)>& result_commit,
-                                std::string_view result_configuration) noexcept {
+                                std::string_view result_configuration,
+                                const dmrg_detail::RefinedRootsCommit& refined_commit) noexcept {
     dmrg_detail::OperationScope operation(OperationPhase::cleanup);
     DMRGResult output;
     if (validate_controls(opts, output))
-        output =
-            run_impl(opts, std::move(output), phase_timing, result_commit, result_configuration);
+        output = run_impl(opts, std::move(output), phase_timing, result_commit,
+                          result_configuration, refined_commit);
     dmrg_detail::record_operation(output, operation.snapshot());
     return output;
 }

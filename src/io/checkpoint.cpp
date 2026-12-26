@@ -768,6 +768,14 @@ void write_roots(hid_t file, const MultiRootSection& roots, const RestartIdentit
             auto root_group = create_group(accepted, name.c_str());
             write_sites(root_group, roots.accepted[root]);
         }
+        if (!roots.refinement.empty()) {
+            std::vector<std::uint64_t> bounds;
+            for (const auto& [first, last] : roots.refinement) {
+                bounds.push_back(first);
+                bounds.push_back(last);
+            }
+            write_vector(group, "refinement_groups", std::span<const std::uint64_t>(bounds));
+        }
         return;
     }
     if (roots.centers.size() != identity.nroots || roots.energies.size() != identity.nroots ||
@@ -946,6 +954,26 @@ MultiRootRestart read_roots(hid_t file, const RestartIdentity& identity,
                                          vm::base::text(root));
             (void)checked_norm_squared(std::get<Su2RetainedState>(root_capture.state), norms[root]);
             out.accepted.push_back(std::move(root_capture));
+        }
+        if (has_link(group, "refinement_groups")) {
+            const auto extent = vector_extent(group, "refinement_groups");
+            std::size_t next = 0U;
+            if (extent % 2U == 0U && extent <= 2U * (out.active_root + 1U)) {
+                const auto bounds =
+                    read_vector_exact<std::uint64_t>(group, "refinement_groups", extent);
+                for (std::size_t i = 0U; i < extent; i += 2U) {
+                    if (bounds[i] != next || bounds[i + 1U] < next ||
+                        bounds[i + 1U] > out.active_root)
+                        break;
+                    const auto last = static_cast<std::size_t>(bounds[i + 1U]);
+                    out.refinement.push_back({next, last});
+                    next = last + 1U;
+                }
+            }
+            if (next != out.active_root + 1U || 2U * out.refinement.size() != extent)
+                throw std::runtime_error(
+                    "checkpoint refinement groups do not cover roots 0 to the active root " +
+                    vm::base::text(out.active_root));
         }
         return out;
     }

@@ -28,6 +28,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -318,7 +319,6 @@ PreparedDMRGInput prepare_dmrg_input(DMRGOpts& opts, const ParsedInput* prepared
     return out;
 }
 
-namespace {
 std::string refinement_text(std::span<const RefinementGroup> groups) {
     std::string text = "[";
     for (const auto& group : groups) {
@@ -331,6 +331,7 @@ std::string refinement_text(std::span<const RefinementGroup> groups) {
     return text + "]";
 }
 
+namespace {
 // A refinement starts from a state-averaged checkpoint of all its roots; its groups cover the
 // roots once, in order.
 void validate_refinement(const DMRGOpts& opts) {
@@ -352,6 +353,18 @@ void validate_refinement(const DMRGOpts& opts) {
             "dmrg.roots.count >= 2, the checkpoint's: refinement " +
             groups + " with " + vm::base::text(opts.nroots) + " roots, method " +
             std::string(to_string(opts.excited_method)));
+    // Every refined group replaces the output, and a resumed refinement reads the start again.
+    if (opts.chkp.output) {
+        std::error_code ignored;
+        const auto normal = [&](const std::filesystem::path& path) {
+            return std::filesystem::absolute(path, ignored).lexically_normal();
+        };
+        if (normal(*opts.chkp.output) == normal(opts.init_chkp) ||
+            std::filesystem::equivalent(*opts.chkp.output, opts.init_chkp, ignored))
+            throw ValidationError("dmrg.roots.refinement would overwrite its state-averaged "
+                                  "checkpoint; choose another output.chkp: " +
+                                  opts.init_chkp);
+    }
     std::size_t next = 0U;
     for (std::size_t g = 0U; g < opts.refinement.size(); ++g) {
         const auto& group = opts.refinement[g];
@@ -400,7 +413,9 @@ void validate_common_request_controls(const DMRGOpts& opts) {
         if (opts.init_chkp.find('\0') != std::string::npos)
             throw ValidationError("dmrg.init.chkp path is malformed: NUL byte at offset " +
                                   vm::base::text(opts.init_chkp.find('\0')));
-        if (opts.chkp.restart)
+        // A refinement resumes from its own checkpoint and starts the other roots from the
+        // state-averaged one.
+        if (opts.chkp.restart && opts.refinement.empty())
             throw ValidationError("input.restart requires default dmrg.init; use either resume or "
                                   "chkp initialization: restart " +
                                   opts.chkp.restart->string() + " and dmrg.init.chkp " +
@@ -448,7 +463,8 @@ void validate_common_request_controls(const DMRGOpts& opts) {
         throw ValidationError("system.fiedler_bond_dim must be positive: got 0");
     if (opts.fiedler_bond_dim && !opts.fiedler_order && opts.init_method != InitMethod::ci_deas)
         throw ValidationError("system.fiedler_bond_dim requires Fiedler ordering or CI-DEAS");
-    if (opts.chkp.restart && (opts.init_method != InitMethod::random || !opts.init_occ.empty()))
+    if (opts.chkp.restart && opts.refinement.empty() &&
+        (opts.init_method != InitMethod::random || !opts.init_occ.empty()))
         throw ValidationError("input.restart requires dmrg.init.method = random and no "
                               "dmrg.init.occ: dmrg.init.method " +
                               vm::base::text(static_cast<int>(opts.init_method)) +

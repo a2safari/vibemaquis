@@ -65,232 +65,346 @@ const vibemaquis::WF& retained_wf(const vibemaquis::DMRGResult& result, std::siz
     return *root.wf;
 }
 
-using CompressedRoots = std::map<std::size_t, vibemaquis::WF>;
+using vibemaquis::dmrg_detail::MeasurementGroup;
+using vibemaquis::dmrg_detail::MeasurementRow;
+using vibemaquis::dmrg_detail::RefinedRoots;
 
-// Every rank measures; only the writing rank commits the file. The engine-aware entry shares
-// the public implementation, preserving rank selection, normalization and Python conventions.
-// Returns each measured pair's cost.
-std::vector<vm::io::MeasurementTiming>
-write_measurement_output(vibemaquis::dmrg_detail::ChkpReservation* reservation,
-                         const vibemaquis::DMRGResult& result, const CompressedRoots* compressed,
-                         const ResolvedConfiguration& config) {
-    std::vector<vm::io::MeasurementTiming> timings;
-    try {
-        using namespace vibemaquis::dmrg_detail;
-        MeasurementOutput output;
-        output.norbitals = result.input.nsites;
-        output.orbital_order = result.input.orbital_order;
-        output.configuration_json = resolved_configuration_to_json(config);
-        output.fock_diagonal = config.fock_diagonal;
-        output.bond_dim = config.measure_bond_dim;
-        auto roots = config.measure_roots;
-        if (roots.empty())
-            for (std::size_t root = 0U; root < result.roots.size(); ++root)
-                roots.push_back(root);
-        const auto L = output.norbitals;
-        const auto copy = [](std::span<const double> values) {
-            return std::vector<double>(values.begin(), values.end());
+// The selected measurements of a run's roots and their file. A run is measured once it ends; a
+// refinement after each group, when only its first roots exist: each call measures what those
+// roots add and replaces the file. Rows keep the order of the request, whatever order they were
+// measured in. Every rank measures; only the writing rank has a reservation and commits the file.
+// The engine-aware entry shares the public implementation, preserving rank selection,
+// normalization and Python conventions.
+class MeasurementWriter {
+public:
+    explicit MeasurementWriter(const ResolvedConfiguration& config) : config_(config) {
+        const auto count = config.opts.nroots;
+        roots_ = config.measure_roots;
+        if (roots_.empty())
+            for (std::size_t root = 0U; root < count; ++root)
+                roots_.push_back(root);
+        output_.configuration_json = resolved_configuration_to_json(config);
+        output_.fock_diagonal = config.fock_diagonal;
+        output_.bond_dim = config.measure_bond_dim;
+        if (config.writes)
+            reserve();
+        if (config.measure_bond_dim) {
+            compression_.emplace();
+            compression_->bond_dim = *config.measure_bond_dim;
+        }
+    }
+
+    // Each measured pair's cost, and the compression of the high-rank roots, when requested.
+    [[nodiscard]] const std::vector<vm::io::MeasurementTiming>& timings() const noexcept {
+        return timings_;
+    }
+    [[nodiscard]] const std::optional<vm::io::MeasurementCompression>&
+    compression() const noexcept {
+        return compression_;
+    }
+
+    // Compresses each selected high-rank root among `available` once, independently, exactly as
+    // vm.compress does. All ranks operate on their retained wavefunctions; no checkpoint or MPI
+    // barrier is needed.
+    void compress(const RefinedRoots& available) {
+        if (!compression_)
+            return;
+        std::vector<std::size_t> selected;
+        if (config_.measure_rdm3 || config_.measure_rdm3_fock)
+            selected = roots_;
+        for (const auto& pairs : {config_.measure_trdm3, config_.measure_trdm3_fock})
+            for (const auto& [bra, ket] : pairs) {
+                selected.push_back(bra);
+                selected.push_back(ket);
+            }
+        const auto started = std::chrono::steady_clock::now();
+        try {
+            for (const auto root : selected)
+                if (root < available.roots.size() && !compressed_.contains(root))
+                    compressed_.emplace(root, vibemaquis::compress(available.wavefunction(root),
+                                                                   compression_->bond_dim,
+                                                                   config_.opts.execution));
+        } catch (const std::exception& error) {
+            throw FrontendIoError(std::string("measurement SVD compression failed: ") +
+                                  error.what());
+        }
+        compression_->roots.clear();
+        for (const auto& [root, wf] : compressed_)
+            compression_->roots.push_back(root);
+        compression_->wall_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    }
+
+    // Measures what `available` adds and, if anything, replaces the file.
+    void measure(const RefinedRoots& available) {
+        try {
+            output_.norbitals = available.input.nsites;
+            output_.orbital_order = available.input.orbital_order;
+            added_ = false;
+            dense(available);
+            high_rank(available, false);
+            high_rank(available, true);
+            orbital_information(available);
+            spin_densities(available);
+            if (added_ && reservation_) {
+                vibemaquis::dmrg_detail::OperationRegion write_region(
+                    vibemaquis::OperationPhase::measurement_write);
+                index_fock_rows();
+                write_measurements_file(*reservation_, output_);
+                reservation_.reset();
+                reserve();
+            }
+        } catch (const std::exception& error) {
+            throw FrontendIoError(std::string("measurement output failed: ") + error.what());
+        }
+    }
+
+private:
+    using Pair = std::pair<std::size_t, std::size_t>;
+
+    void reserve() {
+        try {
+            reservation_.emplace(*config_.measurements_output);
+        } catch (const std::exception& error) {
+            throw FrontendIoError(std::string("measurement output failed: ") + error.what());
+        }
+    }
+
+    [[nodiscard]] static bool exists(const RefinedRoots& available, const Pair& pair) {
+        return std::max(pair.first, pair.second) < available.roots.size();
+    }
+
+    [[nodiscard]] const MeasurementGroup* find(std::string_view name) const {
+        const auto found = std::ranges::find(output_.groups, name, &MeasurementGroup::name);
+        return found == output_.groups.end() ? nullptr : &*found;
+    }
+
+    [[nodiscard]] bool measured(std::string_view name, const Pair& pair) const {
+        const auto* group = find(name);
+        return group != nullptr && std::ranges::any_of(group->rows, [&](const MeasurementRow& row) {
+                   return Pair{row.bra, row.ket} == pair;
+               });
+    }
+
+    // Adds a pair's row where `order`, the request, places it, to its group: `shape`, without
+    // rows, when it is the first.
+    void add(const MeasurementGroup& shape, std::span<const Pair> order, const Pair& pair,
+             const RefinedRoots& available, std::vector<std::vector<double>> tensors) {
+        // The groups' order in the file, whichever is measured first.
+        constexpr std::array<std::string_view, 8U> names{
+            "rdm1", "rdm2", "trdm12", "rdm3", "rdm3_fock", "trdm3", "trdm3_fock", "spin_density"};
+        const auto place = [&](std::string_view name) {
+            return std::ranges::find(names, name) - names.begin();
         };
-        const auto measure = [&](std::string kind, std::size_t bra_root, std::size_t ket_root,
-                                 const vibemaquis::WF& bra, const vibemaquis::WF& ket,
-                                 unsigned dense_ranks, bool rank3,
-                                 std::span<const double> fock = {}) {
-            const std::array pairs{vibemaquis::measurement_detail::SweepPair{&bra, &ket}};
-            vibemaquis::measurement_detail::SweepTiming sweep;
-            auto values = vibemaquis::measurement_detail::rdm_densities(
-                pairs, dense_ranks, rank3, fock, config.opts.execution, false, &sweep);
-            timings.push_back({std::move(kind), bra_root, ket_root, sweep.wall_seconds,
-                               sweep.step_flops, std::move(sweep.report.stream_seconds),
-                               std::move(sweep.report.host_seconds), std::move(sweep.report.flops),
-                               std::move(sweep.report.bytes), std::move(sweep.sweep_seconds),
-                               std::move(sweep.counts)});
-            return std::move(values.front());
+        auto group = std::ranges::find_if(output_.groups, [&](const MeasurementGroup& other) {
+            return place(other.name) >= place(shape.name);
+        });
+        if (group == output_.groups.end() || group->name != shape.name)
+            group = output_.groups.insert(group, shape);
+        const auto requested = [&](const Pair& item) {
+            return std::ranges::find(order, item) - order.begin();
         };
-        const auto row = [](const vibemaquis::DMRGResult& source, std::size_t bra,
-                            std::size_t ket) {
-            return MeasurementRow{
-                bra, ket, *source.roots.at(bra).energy, *source.roots.at(ket).energy, {}};
-        };
-        const bool one = config.measure_rdm1 || config.measure_rdm12;
-        const bool two = config.measure_rdm2 || config.measure_rdm12;
-        MeasurementGroup g1{"rdm1", false, false, false, {"values"}, {{L, L}}, {}, {}};
-        MeasurementGroup g2{"rdm2", false, false, false, {"values"}, {{L, L, L, L}}, {}, {}};
+        const auto next = std::ranges::find_if(group->rows, [&](const MeasurementRow& row) {
+            return requested({row.bra, row.ket}) > requested(pair);
+        });
+        group->rows.insert(next, {pair.first, pair.second, *available.roots[pair.first].energy,
+                                  *available.roots[pair.second].energy, std::move(tensors)});
+        added_ = true;
+    }
+
+    vibemaquis::measurement_detail::RDMValues densities(std::string kind, const Pair& pair,
+                                                        const vibemaquis::WF& bra,
+                                                        const vibemaquis::WF& ket,
+                                                        unsigned dense_ranks, bool rank3,
+                                                        std::span<const double> fock = {}) {
+        const std::array pairs{vibemaquis::measurement_detail::SweepPair{&bra, &ket}};
+        vibemaquis::measurement_detail::SweepTiming sweep;
+        auto values = vibemaquis::measurement_detail::rdm_densities(
+            pairs, dense_ranks, rank3, fock, config_.opts.execution, false, &sweep);
+        timings_.push_back({std::move(kind), pair.first, pair.second, sweep.wall_seconds,
+                            sweep.step_flops, std::move(sweep.report.stream_seconds),
+                            std::move(sweep.report.host_seconds), std::move(sweep.report.flops),
+                            std::move(sweep.report.bytes), std::move(sweep.sweep_seconds),
+                            std::move(sweep.counts)});
+        return std::move(values.front());
+    }
+
+    // The diagonal pairs of the selected roots, in request order.
+    [[nodiscard]] std::vector<Pair> diagonal() const {
+        std::vector<Pair> pairs;
+        pairs.reserve(roots_.size());
+        for (const auto root : roots_)
+            pairs.emplace_back(root, root);
+        return pairs;
+    }
+
+    static std::vector<std::vector<double>> one_tensor(std::vector<double> values) {
+        std::vector<std::vector<double>> tensors;
+        tensors.push_back(std::move(values));
+        return tensors;
+    }
+
+    void dense(const RefinedRoots& available) {
+        const auto L = output_.norbitals;
+        const bool one = config_.measure_rdm1 || config_.measure_rdm12;
+        const bool two = config_.measure_rdm2 || config_.measure_rdm12;
+        const MeasurementGroup g1{"rdm1", false, false, false, {"values"}, {{L, L}}, {}, {}};
+        const MeasurementGroup g2{"rdm2", false, false, false, {"values"}, {{L, L, L, L}}, {}, {}};
+        const auto order = diagonal();
         if (one || two)
-            for (const auto root : roots) {
-                const auto& wf = retained_wf(result, root);
-                auto measured =
-                    measure(one && two ? "rdm12"
-                            : one      ? "rdm1"
-                                       : "rdm2",
-                            root, root, wf, wf, (one ? 1U : 0U) | (two ? 2U : 0U), false);
-                if (one) {
-                    auto r = row(result, root, root);
-                    r.tensors.push_back(std::move(measured.rdm1));
-                    g1.rows.push_back(std::move(r));
-                }
-                if (two) {
-                    auto r = row(result, root, root);
-                    r.tensors.push_back(std::move(measured.rdm2));
-                    g2.rows.push_back(std::move(r));
-                }
+            for (const auto& pair : order) {
+                if (!exists(available, pair) || measured(one ? "rdm1" : "rdm2", pair))
+                    continue;
+                const auto wf = available.wavefunction(pair.first);
+                auto result = densities(one && two ? "rdm12"
+                                        : one      ? "rdm1"
+                                                   : "rdm2",
+                                        pair, wf, wf, (one ? 1U : 0U) | (two ? 2U : 0U), false);
+                if (one)
+                    add(g1, order, pair, available, one_tensor(std::move(result.rdm1)));
+                if (two)
+                    add(g2, order, pair, available, one_tensor(std::move(result.rdm2)));
             }
-        if (one)
-            output.groups.push_back(std::move(g1));
-        if (two)
-            output.groups.push_back(std::move(g2));
-        if (!config.measure_trdm12.empty()) {
-            MeasurementGroup group{
-                "trdm12", true, false, false, {"rdm1", "rdm2"}, {{L, L}, {L, L, L, L}}, {}, {}};
-            for (const auto& [bra, ket] : config.measure_trdm12) {
-                auto measured = measure("trdm12", bra, ket, retained_wf(result, bra),
-                                        retained_wf(result, ket), 3U, false);
-                auto r = row(result, bra, ket);
-                r.tensors.push_back(std::move(measured.rdm1));
-                r.tensors.push_back(std::move(measured.rdm2));
-                group.rows.push_back(std::move(r));
-            }
-            output.groups.push_back(std::move(group));
+        const MeasurementGroup transition{
+            "trdm12", true, false, false, {"rdm1", "rdm2"}, {{L, L}, {L, L, L, L}}, {}, {}};
+        const std::vector<Pair> transitions(config_.measure_trdm12.begin(),
+                                            config_.measure_trdm12.end());
+        for (const auto& pair : transitions) {
+            if (!exists(available, pair) || measured("trdm12", pair))
+                continue;
+            auto result = densities("trdm12", pair, available.wavefunction(pair.first),
+                                    available.wavefunction(pair.second), 3U, false);
+            auto tensors = one_tensor(std::move(result.rdm1));
+            tensors.push_back(std::move(result.rdm2));
+            add(transition, transitions, pair, available, std::move(tensors));
         }
-        const auto high_rank = [&](bool transition) {
-            using Pair = std::pair<std::size_t, std::size_t>;
-            std::vector<Pair> selected, fock_pairs;
-            if (transition) {
-                selected = config.measure_trdm3;
-                fock_pairs = config.measure_trdm3_fock;
-            } else {
-                for (const auto root : roots) {
-                    if (config.measure_rdm3)
-                        selected.emplace_back(root, root);
-                    if (config.measure_rdm3_fock)
-                        fock_pairs.emplace_back(root, root);
-                }
-            }
-            for (const auto& pair : fock_pairs)
-                if (std::ranges::find(selected, pair) == selected.end())
-                    selected.push_back(pair);
-            if (selected.empty())
-                return;
-            const auto P = vibemaquis::PackedRDM3::packed_size(L);
-            MeasurementGroup three{transition ? "trdm3" : "rdm3",
-                                   transition,
-                                   true,
-                                   compressed != nullptr,
-                                   {"values"},
-                                   {{P}},
-                                   {},
-                                   {}};
-            MeasurementGroup fock{transition ? "trdm3_fock" : "rdm3_fock",
-                                  transition,
-                                  true,
-                                  compressed != nullptr,
-                                  {"values"},
-                                  {{P}},
-                                  {},
-                                  {}};
-            // Measure each ordered pair once. Fock selectors return G3 as well, so reuse it.
-            // Keep Fock rows in that selector's order even when G3 rows have a different order.
-            std::vector<std::optional<MeasurementRow>> fock_rows(fock_pairs.size());
-            std::vector<std::int64_t> indices(fock_pairs.size());
-            for (const auto& pair : selected) {
-                const auto [bra, ket] = pair;
-                const auto& a = compressed ? compressed->at(bra) : retained_wf(result, bra);
-                const auto& b = compressed ? compressed->at(ket) : retained_wf(result, ket);
-                const auto found = std::ranges::find(fock_pairs, pair);
-                auto r = row(result, bra, ket);
-                if (found != fock_pairs.end()) {
-                    const auto measured = measure(transition ? "trdm3_fock" : "rdm3_fock", bra, ket,
-                                                  a, b, 0U, true, config.fock_diagonal);
-                    r.tensors.push_back(copy(measured.rdm3->values()));
-                    auto f = row(result, bra, ket);
-                    f.tensors.push_back(copy(measured.fock_contracted_rdm4->values()));
-                    const auto index = static_cast<std::size_t>(found - fock_pairs.begin());
-                    fock_rows[index] = std::move(f);
-                    indices[index] = static_cast<std::int64_t>(three.rows.size());
-                } else {
-                    const auto measured =
-                        measure(transition ? "trdm3" : "rdm3", bra, ket, a, b, 0U, true);
-                    r.tensors.push_back(copy(measured.rdm3->values()));
-                }
-                three.rows.push_back(std::move(r));
-            }
-            output.groups.push_back(std::move(three));
-            if (!fock_rows.empty()) {
-                for (auto& r : fock_rows)
-                    fock.rows.push_back(std::move(*r));
-                fock.rdm3_rows = std::move(indices);
-                output.groups.push_back(std::move(fock));
-            }
-        };
-        high_rank(false);
-        high_rank(true);
-        if (config.measure_orb_q_info)
-            for (const auto root : roots) {
-                const auto started = std::chrono::steady_clock::now();
-                output.orb_q_info.push_back(
-                    {root, *result.roots[root].energy,
-                     vibemaquis::orb_q_info(retained_wf(result, root), config.opts.execution)});
-                timings.push_back(
-                    {"orb_q_info", root, root,
-                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
-                         .count()});
-            }
-        if (config.measure_spin_density) {
-            MeasurementGroup group{"spin_density", false,    false, false,
-                                   {"values"},     {{L, L}}, {},    {}};
-            for (const auto root : roots) {
-                const auto started = std::chrono::steady_clock::now();
-                const auto density =
-                    vibemaquis::spin_density(retained_wf(result, root), config.opts.execution);
-                auto r = row(result, root, root);
-                r.tensors.push_back(copy(density.values()));
-                group.rows.push_back(std::move(r));
-                timings.push_back(
-                    {"spin_density", root, root,
-                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
-                         .count()});
-            }
-            output.groups.push_back(std::move(group));
-        }
-        if (reservation != nullptr) {
-            vibemaquis::dmrg_detail::OperationRegion write_region(
-                vibemaquis::OperationPhase::measurement_write);
-            write_measurements_file(*reservation, output);
-        }
-    } catch (const std::exception& error) {
-        throw FrontendIoError(std::string("measurement output failed: ") + error.what());
     }
-    return timings;
-}
 
-// Compress each selected high-rank root once, independently, exactly as vm.compress does.
-// All ranks operate on their retained wavefunctions; no checkpoint or MPI barrier is needed.
-CompressedRoots compress_for_measurements(const ResolvedConfiguration& config,
-                                          const vibemaquis::DMRGResult& result,
-                                          vm::io::MeasurementCompression& record) {
-    std::vector<std::size_t> selected;
-    if (config.measure_rdm3 || config.measure_rdm3_fock) {
-        selected = config.measure_roots;
-        if (selected.empty())
-            for (std::size_t root = 0U; root < result.roots.size(); ++root)
-                selected.push_back(root);
-    }
-    for (const auto& pairs : {config.measure_trdm3, config.measure_trdm3_fock})
-        for (const auto& [bra, ket] : pairs) {
-            selected.push_back(bra);
-            selected.push_back(ket);
+    void high_rank(const RefinedRoots& available, bool transition) {
+        std::vector<Pair> selected, fock_pairs;
+        if (transition) {
+            selected.assign(config_.measure_trdm3.begin(), config_.measure_trdm3.end());
+            fock_pairs.assign(config_.measure_trdm3_fock.begin(), config_.measure_trdm3_fock.end());
+        } else {
+            if (config_.measure_rdm3)
+                selected = diagonal();
+            if (config_.measure_rdm3_fock)
+                fock_pairs = diagonal();
         }
-    std::ranges::sort(selected);
-    selected.erase(std::unique(selected.begin(), selected.end()), selected.end());
-    const auto started = std::chrono::steady_clock::now();
-    CompressedRoots compressed;
-    for (const auto root : selected)
-        compressed.emplace(root, vibemaquis::compress(retained_wf(result, root), record.bond_dim,
-                                                      config.opts.execution));
-    record.roots = std::move(selected);
-    record.wall_seconds =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    return compressed;
-}
+        for (const auto& pair : fock_pairs)
+            if (std::ranges::find(selected, pair) == selected.end())
+                selected.push_back(pair);
+        const auto P = vibemaquis::PackedRDM3::packed_size(output_.norbitals);
+        const auto shape = [&](const char* name) {
+            return MeasurementGroup{name,       transition, true, compression_.has_value(),
+                                    {"values"}, {{P}},      {},   {}};
+        };
+        const auto three = shape(transition ? "trdm3" : "rdm3");
+        const auto fock = shape(transition ? "trdm3_fock" : "rdm3_fock");
+        const auto copy = [](std::span<const double> values) {
+            return one_tensor({values.begin(), values.end()});
+        };
+        // Measure each ordered pair once. Fock selectors return G3 as well, so reuse it.
+        // Fock rows keep that selector's order even when G3 rows have a different order.
+        for (const auto& pair : selected) {
+            if (!exists(available, pair) || measured(three.name, pair))
+                continue;
+            const auto state = [&](std::size_t root) {
+                return compression_ ? compressed_.at(root) : available.wavefunction(root);
+            };
+            // One object for a diagonal pair: the sweep recognizes it by address.
+            const auto bra = state(pair.first);
+            std::optional<vibemaquis::WF> other;
+            if (pair.second != pair.first)
+                other.emplace(state(pair.second));
+            const auto& ket = other ? *other : bra;
+            const bool with_fock = std::ranges::find(fock_pairs, pair) != fock_pairs.end();
+            const auto result =
+                densities(with_fock ? fock.name : three.name, pair, bra, ket, 0U, true,
+                          with_fock ? std::span<const double>(config_.fock_diagonal)
+                                    : std::span<const double>{});
+            add(three, selected, pair, available, copy(result.rdm3->values()));
+            if (with_fock)
+                add(fock, fock_pairs, pair, available, copy(result.fock_contracted_rdm4->values()));
+        }
+    }
+
+    // Fock rows refer to their pair's G3 row.
+    void index_fock_rows() {
+        for (const auto* name : {"rdm3", "trdm3"}) {
+            const auto* three = find(name);
+            const auto fock = std::ranges::find(output_.groups, std::string(name) + "_fock",
+                                                &MeasurementGroup::name);
+            if (three == nullptr || fock == output_.groups.end())
+                continue;
+            fock->rdm3_rows.clear();
+            for (const auto& row : fock->rows)
+                fock->rdm3_rows.push_back(std::ranges::find_if(three->rows,
+                                                               [&](const MeasurementRow& other) {
+                                                                   return other.bra == row.bra &&
+                                                                          other.ket == row.ket;
+                                                               }) -
+                                          three->rows.begin());
+        }
+    }
+
+    void orbital_information(const RefinedRoots& available) {
+        if (!config_.measure_orb_q_info)
+            return;
+        const auto position = [&](std::size_t root) {
+            return std::ranges::find(roots_, root) - roots_.begin();
+        };
+        auto& rows = output_.orb_q_info;
+        using Row = vibemaquis::dmrg_detail::OrbQInfoRoot;
+        for (const auto root : roots_) {
+            if (root >= available.roots.size() ||
+                std::ranges::find(rows, root, &Row::root) != rows.end())
+                continue;
+            const auto wf = available.wavefunction(root);
+            const auto started = std::chrono::steady_clock::now();
+            Row row{root, *available.roots[root].energy,
+                    vibemaquis::orb_q_info(wf, config_.opts.execution)};
+            timings_.push_back({"orb_q_info", root, root, seconds_since(started)});
+            rows.insert(
+                std::ranges::find_if(
+                    rows, [&](const Row& other) { return position(other.root) > position(root); }),
+                std::move(row));
+            added_ = true;
+        }
+    }
+
+    void spin_densities(const RefinedRoots& available) {
+        if (!config_.measure_spin_density)
+            return;
+        const auto L = output_.norbitals;
+        const MeasurementGroup group{"spin_density", false,    false, false,
+                                     {"values"},     {{L, L}}, {},    {}};
+        const auto order = diagonal();
+        for (const auto& pair : order) {
+            if (!exists(available, pair) || measured(group.name, pair))
+                continue;
+            const auto wf = available.wavefunction(pair.first);
+            const auto started = std::chrono::steady_clock::now();
+            const auto density = vibemaquis::spin_density(wf, config_.opts.execution);
+            timings_.push_back({"spin_density", pair.first, pair.first, seconds_since(started)});
+            const auto values = density.values();
+            add(group, order, pair, available, one_tensor({values.begin(), values.end()}));
+        }
+    }
+
+    [[nodiscard]] static double seconds_since(std::chrono::steady_clock::time_point started) {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    }
+
+    const ResolvedConfiguration& config_;
+    std::vector<std::size_t> roots_; // selected for the diagonal measurements
+    vibemaquis::dmrg_detail::MeasurementOutput output_;
+    std::optional<vibemaquis::dmrg_detail::ChkpReservation> reservation_;
+    std::map<std::size_t, vibemaquis::WF> compressed_;
+    std::optional<vm::io::MeasurementCompression> compression_;
+    std::vector<vm::io::MeasurementTiming> timings_;
+    bool added_ = false;
+};
 
 } // namespace
 
@@ -308,16 +422,10 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
             config.writes && (config.result_yaml || serialized_result != nullptr);
         std::optional<detail::AtomicOutput> result_output;
         std::optional<detail::ExclusiveOutput> progress;
-        std::optional<vibemaquis::dmrg_detail::ChkpReservation> measurements_output;
+        std::optional<MeasurementWriter> measurements;
+        if (config.measurements_output)
+            measurements.emplace(config);
         if (config.writes) {
-            if (config.measurements_output) {
-                try {
-                    measurements_output.emplace(*config.measurements_output);
-                } catch (const std::exception& error) {
-                    throw FrontendIoError(std::string("measurement output failed: ") +
-                                          error.what());
-                }
-            }
             if (config.result_yaml)
                 result_output.emplace(*config.result_yaml);
             if (config.progress_jsonl)
@@ -377,8 +485,24 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
         auto run_opts = config.opts;
         if (!config.writes)
             run_opts.chkp.output.reset();
-        auto result = vibemaquis::detail::DMRGFrontendAccess::run(run_opts, &phase_timing,
-                                                                  commit_sweep, resolved);
+        // A refinement can run for days: its roots are measured as soon as they are refined.
+        vibemaquis::dmrg_detail::RefinedRootsCommit commit_roots;
+        if (measurements && !config.opts.refinement.empty())
+            commit_roots = [&](const RefinedRoots& refined) {
+                try {
+                    {
+                        OperationRegion compression_region(OperationPhase::compression);
+                        measurements->compress(refined);
+                    }
+                    OperationRegion measurement_region(OperationPhase::measurements);
+                    measurements->measure(refined);
+                } catch (const FrontendIoError& error) {
+                    callback_output_failure = error.what();
+                    throw;
+                }
+            };
+        auto result = vibemaquis::detail::DMRGFrontendAccess::run(
+            run_opts, &phase_timing, commit_sweep, resolved, commit_roots);
         if (!callback_output_failure.empty())
             throw FrontendIoError(callback_output_failure);
         if (progress) {
@@ -410,28 +534,25 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
         if ((config.measurements_output || !config.measure_csfs.empty()) &&
             vibemaquis::published(result.status))
             publish_result(nullptr);
-        std::optional<CompressedRoots> compressed;
-        std::optional<vm::io::MeasurementCompression> compression;
-        if (config.measurements_output && config.measure_bond_dim &&
-            vibemaquis::published(result.status)) {
-            compression.emplace();
-            compression->bond_dim = *config.measure_bond_dim;
-            try {
+        const RefinedRoots all{
+            .input = result.input, .roots = result.roots, .wavefunction = [&](std::size_t root) {
+                return retained_wf(result, root);
+            }};
+        const vm::io::MeasurementCompression* compression = nullptr;
+        if (measurements && measurements->compression() && vibemaquis::published(result.status)) {
+            {
                 OperationRegion compression_region(OperationPhase::compression);
-                compressed = compress_for_measurements(config, result, *compression);
-            } catch (const std::exception& error) {
-                throw FrontendIoError(std::string("measurement SVD compression failed: ") +
-                                      error.what());
+                measurements->compress(all);
             }
-            publish_result(&*compression);
+            compression = &*measurements->compression();
+            publish_result(compression);
         }
         {
             std::vector<vm::io::MeasurementTiming> timings;
-            if (config.measurements_output && vibemaquis::published(result.status)) {
+            if (measurements && vibemaquis::published(result.status)) {
                 OperationRegion measurement_region(OperationPhase::measurements);
-                timings =
-                    write_measurement_output(measurements_output ? &*measurements_output : nullptr,
-                                             result, compressed ? &*compressed : nullptr, config);
+                measurements->measure(all);
+                timings = measurements->timings();
             }
             std::optional<vm::io::CsfCoefficients> csf_coefficients;
             if (!config.measure_csfs.empty() && vibemaquis::published(result.status)) {
@@ -497,11 +618,8 @@ execute_configuration(ResolvedConfiguration& config, std::ostream& human_progres
                 if (csf_coefficients)
                     human.csf_coefficients(*csf_coefficients);
             }
-            compressed.reset();
-            measurements_output.reset();
             normalizer.reset();
-            publish_result(compression ? &*compression : nullptr, timings,
-                           csf_coefficients ? &*csf_coefficients : nullptr);
+            publish_result(compression, timings, csf_coefficients ? &*csf_coefficients : nullptr);
         }
         return result;
     }();

@@ -49,7 +49,8 @@ Defaults are resolved values for absent keys. Constraints include native solver 
 `input.restart` resumes only: orbitals, irreps, electron count, spin, orbital order,
 root count, method, integrals (including core energy) and weights must match.
 Sweep counts and schedules continue under the run's controls; `[dmrg.init]` must
-keep its defaults. Changed integrals or weights require `dmrg.init.method = "chkp"`.
+keep its defaults, except to resume a {ref}`refinement <refinement>`. Changed integrals or
+weights require `dmrg.init.method = "chkp"`.
 
 `dmrg.init.method = "chkp"` starts a new run from `dmrg.init.chkp`, at sweep 0 with
 schedules from the beginning. Integrals and bond dimensions may differ: smaller D
@@ -102,7 +103,7 @@ order is reported.
 | Key | Type and default | Meaning |
 |---|---|---|
 | `dmrg.init.method` | string; `"random"` | `"random"`, `"occ"`, `"ci_deas"` (fresh single-root ground states; no state-averaged warm-up) or `"chkp"` (new run from checkpoint). Restarts require `"random"` and no occupations. |
-| `dmrg.init.chkp` | string; absent | Checkpoint MPS path; required with `method = "chkp"`, rejected otherwise and with `input.restart`. |
+| `dmrg.init.chkp` | string; absent | Checkpoint MPS path; required with `method = "chkp"`, rejected otherwise and, except to resume a refinement, with `input.restart`. |
 | `dmrg.init.chkp_root` | integer; absent | Zero-based checkpoint root for a single-root start; only with `method = "chkp"`. |
 | `dmrg.init.occ` | float array; absent | Required with `method = "occ"`, rejected otherwise. Spin-summed values in FCIDUMP order: length NORB, finite in [0,2], sum N within 1e-8 * max(1,N), positive target weight after `occ_bias`. Follow orbital reordering. |
 | `dmrg.init.occ_bias` | float; `0.1` | Weight $t\in[0,1]$ of the uniform occupation mixed into `occ`, $n_i\to(1-t)\,n_i+t\,N/\mathrm{NORB}$; only with `method = "occ"`. The sum stays $N$ and every charge-legal sector keeps some initial states. `0` uses `occ` as given: integer values then restrict the start to one determinant path, which leaves too few edge states for several state-averaged roots and can trap one root. |
@@ -253,7 +254,23 @@ records its group (`refinement_group`) and its state-averaged energy (`state_avg
 neighbouring roots within 1e-6 Eh of each other in the checkpoint that are refined in
 different groups. A state-averaged group after other groups runs without the stability
 check, and its roots report no `instabilities`. A refinement stopped at
-`dmrg.sweeps.max` continues from its checkpoint as a `"sequential"` run (`input.restart`).
+`dmrg.sweeps.max` continues from its checkpoint as a `"sequential"` run (`input.restart`
+without `dmrg.init` and `dmrg.roots.refinement`).
+
+A refinement saves its roots as it goes. After each group it replaces `output.chkp` with all
+roots refined so far, then measures the new roots and replaces `output.measure`. To resume an
+interrupted refinement, keep its input and add its checkpoint:
+
+```toml
+[input]
+restart = "refined.chkp.h5"  # the interrupted run's output.chkp
+```
+
+The saved roots are kept as they are, including one that stopped at `dmrg.sweeps.max` (a
+warning names it). They are measured again together with the next group. The other groups start
+from the state-averaged checkpoint, so sweeps of an unfinished group are lost.
+`dmrg.roots.refinement` must begin with the saved groups; later groups and the sweep controls
+may change. `output.chkp` must not be the state-averaged checkpoint.
 
 Like any checkpoint start, a refinement sweeps from the bonds the checkpoint has. A
 state-averaged run at a bond dimension far below what the roots need can lack bond sectors
@@ -480,8 +497,8 @@ The default result path is `<INPUT>.result.yaml` beside the TOML.
 
 | Key | Type and default | Meaning |
 |---|---|---|
-| `output.chkp` | string; absent | HDF5 checkpoint after each sweep, replacing the previous one; `input.restart` continues from it. CLI default: `<INPUT>.chkp.h5` beside the TOML; an existing file is replaced only by a run that resumes from it or with `-f`. The C++ and Python APIs write none unless set. |
-| `output.measure` | string; absent | Unified HDF5 with explicitly selected measurement groups; written on convergence or `dmrg.sweeps.max`. Checkpoints stay in `output.chkp`. |
+| `output.chkp` | string; absent | HDF5 checkpoint after each sweep (a refinement: after each group), replacing the previous one; `input.restart` continues from it. CLI default: `<INPUT>.chkp.h5` beside the TOML; an existing file is replaced only by a run that resumes from it or with `-f`. The C++ and Python APIs write none unless set. |
+| `output.measure` | string; absent | Unified HDF5 with explicitly selected measurement groups; written on convergence or `dmrg.sweeps.max`, and after each group of a refinement. Checkpoints stay in `output.chkp`. |
 
 <!-- END GENERATED TOML KEYS -->
 

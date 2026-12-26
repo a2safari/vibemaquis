@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -154,11 +155,13 @@ void begin_chkp_session(ChkpRuntime& runtime, const ::vibemaquis::DMRGOpts& opts
     const auto path = start ? opts.init_chkp : runtime.options->restart->string();
     if (start && prepared_start == nullptr)
         throw ValidationError("checkpoint initialization requires an explicit prepared state");
-    auto restart =
-        start ? std::move(*prepared_start)
-        : runtime.reader
-            ? runtime.reader->read(&*runtime.identity, false, {}, vm::execution::world())
-            : read_checkpoint(path, &*runtime.identity, false, {}, vm::execution::world());
+    auto expected = *runtime.identity;
+    if (roots.refinement) // its saved roots are not swept again: the limit is the later roots'
+        expected.max_sweeps = std::numeric_limits<std::size_t>::max();
+    auto restart = start ? std::move(*prepared_start)
+                   : runtime.reader
+                       ? runtime.reader->read(&expected, false, {}, vm::execution::world())
+                       : read_checkpoint(path, &expected, false, {}, vm::execution::world());
     runtime.reader.reset();
     std::optional<OperationRegion> validation_detail(std::in_place,
                                                      OperationDetail::checkpoint_validation);
@@ -178,7 +181,7 @@ void begin_chkp_session(ChkpRuntime& runtime, const ::vibemaquis::DMRGOpts& opts
     if (runtime.timing != nullptr)
         runtime.timing->restart_record = restart.result_record;
     // What the restart does that the options do not show.
-    if (restart.kind == RestartKind::continued) {
+    if (restart.kind == RestartKind::continued && !roots.refinement) {
         const auto sweep = std::to_string(restart.next_sweep);
         if (restart.recorded_converged && !restart.changed.empty()) {
             std::string keys;
