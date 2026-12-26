@@ -37,6 +37,7 @@ leading root/pair axis. Scalar text datasets are UTF-8 strings.
 |---|---|---|
 | `/rdm1/values` | `(R,L,L)` | Spin-summed 1-RDM, selected by `rdm1` or `rdm12`. |
 | `/rdm2/values` | `(R,L,L,L,L)` | Spin-summed 2-RDM, selected by `rdm2` or `rdm12`. |
+| `/rdm2/rdm_energies` | `(R,)` | Energy of the measured state from its 1- and 2-RDM, always written with `/rdm2/values`; see [below](#energy-from-the-rdms). |
 | `/rdm3/values` | `(R,P)` | Packed 3-RDM, selected by `rdm3` or returned by `rdm3_fock`. |
 | `/rdm3_fock/values` | `(R,P)` | Packed Fock-contracted 4-RDM, selected only by `rdm3_fock`. |
 | `/trdm12/rdm1` | `(T,L,L)` | Transition 1-RDMs for exactly the `trdm12` pairs. |
@@ -79,6 +80,16 @@ The spin-summed convention is
 `G2[p,q,r,s] = sum_ab <bra|a†(p,a) a†(r,b) a(s,b) a(q,a)|ket>`, divided by the
 recorded normalization. Diagonal traces are `N` and `N(N-1)`.
 
+### Energy from the RDMs
+
+`/rdm2/rdm_energies` holds, for each root,
+`E = E_core + sum_pq h[p,q] G1[p,q] + 1/2 sum_pqrs (pq|rs) G2[p,q,r,s]`, contracted with the
+FCIDUMP integrals. It is the energy expectation value of the stored wavefunction, while
+`/rdm2/energies` is the energy the last sweep reported; for a sound measurement the two agree
+closely. With `rdm2` alone the 1-RDM is measured for this energy but not stored. Agreement does
+not show that the RDMs are converged: their error is first order in the wavefunction's, the
+energy's second order.
+
 ### Packing and Fock tuple access
 
 Every packed group has scalar text `packing = "symmetric_three_pairs"`,
@@ -115,8 +126,8 @@ with h5py.File("measurements.h5", "r") as f:
 | Console | `quiet`: final summary; `sweep` (default): one row per sweep; `site`: one row per bond update; `timing`: also per-update phase times. |
 | `output.result_yaml` | Resolved configuration, results and histories below. Atomically replaced after each complete sweep (`status: running`) and at run end. CLI default: `<INPUT>.result.yaml` beside the TOML. |
 | `output.progress_jsonl` | One progress event per line, with a `stage` field; flushed after each line. Exclusively created: an existing file, including a symbolic link, is rejected. |
-| `output.chkp` | Atomic HDF5 checkpoint after each complete sweep, replacing the previous one; `input.restart` continues from it. CLI default: `<INPUT>.chkp.h5` beside the TOML. The CLI replaces an existing file only when the run resumes from it or with `-f`/`--force`. |
-| `output.measure` | Atomic HDF5 file with enabled measurement groups, written after `converged` or `max_sweeps`. |
+| `output.chkp` | Atomic HDF5 checkpoint after each complete sweep (a {ref}`refinement <refinement>`: after each group), replacing the previous one; `input.restart` continues from it. CLI default: `<INPUT>.chkp.h5` beside the TOML. The CLI replaces an existing file only when the run resumes from it or with `-f`/`--force`. |
+| `output.measure` | Atomic HDF5 file with enabled measurement groups, written after `converged` or `max_sweeps`. A {ref}`refinement <refinement>` also replaces it after each group, with the roots refined so far. |
 
 Output paths must not coincide with inputs or one another, except that `input.restart` may
 equal `output.chkp`. Only rank 0 of an MPI run writes files. A signal can leave the YAML
@@ -174,7 +185,7 @@ These status names apply to top-level `status` and `roots[].status`.
 | `excited_method` | Resolved method: `sequential` or `state_avg`; one root uses `sequential`. |
 | `symmetry` | Wavefunction representation, currently `su2`. |
 | `checkpoint_fallback_reason` | Why optional checkpoint initialization selected a fresh start; empty otherwise. |
-| `restart` | `null` without checkpoint input; `continued` for resumed sweeps; `started` for accepted checkpoint initialization from its MPS. |
+| `restart` | `null` without checkpoint input; `continued` for resumed sweeps or a resumed refinement; `started` for accepted checkpoint initialization from its MPS. |
 | `weights` | Normalized state-average weights, in root order; empty for sequential runs. |
 | `wall_seconds` | Wall time of the complete operation (input through output, see `operation`); continued histories include prior segments. |
 | `operation` | `wall_seconds` split into exclusive intervals; continued YAML histories sum the recorded segment snapshots. |

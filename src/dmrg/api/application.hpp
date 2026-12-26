@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dmrg/run/refined_roots.hpp"
 #include "dmrg/runtime/telemetry.hpp"
 #include "vibemaquis/dmrg.hpp"
 
@@ -28,6 +29,9 @@ public:
     [[nodiscard]] static const PreparedInput& prepared_input(const DMRGOpts& opts) noexcept;
     static void attach_fcidump_input(DMRGOpts& opts, dmrg_detail::ParsedInput&& input);
     static void attach_direct_input(DMRGOpts& opts, dmrg_detail::ParsedInput&& input);
+    // Energy of a state from its G1 and G2 and the integrals `opts` carries (its prepared input).
+    [[nodiscard]] static double rdm_energy(const DMRGOpts& opts, std::span<const double> rdm1,
+                                           std::span<const double> rdm2);
     static void validate_common_controls(const DMRGOpts& opts);
     // Two stages of the same run, so direct bindings validate before converting integrals.
     [[nodiscard]] static bool validate_controls(const DMRGOpts&, DMRGResult&) noexcept;
@@ -42,10 +46,12 @@ public:
     static double ci_deas_pilot_seconds(const DMRGOpts& opts) {
         return opts.ci_deas_pilot_seconds_;
     }
+    // `refined_commit` is called after each group of a refinement, on every rank.
     [[nodiscard]] static DMRGResult
     run(const DMRGOpts& opts, dmrg_detail::ScalarPhaseTiming* phase_timing,
         const std::function<void(std::string_view)>& result_commit = {},
-        std::string_view result_configuration = {}) noexcept;
+        std::string_view result_configuration = {},
+        const dmrg_detail::RefinedRootsCommit& refined_commit = {}) noexcept;
     [[nodiscard]] static WF load_wf(std::string_view path, std::optional<std::size_t> root);
     // The Fiedler order of the roots' mutual information, averaged with weights (equal when
     // empty). Each root is measured on `execution`, as the run.

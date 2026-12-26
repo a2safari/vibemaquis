@@ -666,14 +666,18 @@ void write_measurements_file(ChkpReservation& reservation, const MeasurementOutp
                              std::span<const double>(ket_energies));
             } else {
                 std::vector<std::int64_t> roots;
-                std::vector<double> energies;
+                std::vector<double> energies, rdm_energies;
                 for (const auto& row : data.rows) {
                     roots.push_back(static_cast<std::int64_t>(row.bra));
                     energies.push_back(row.bra_energy);
+                    if (row.rdm_energy)
+                        rdm_energies.push_back(*row.rdm_energy);
                 }
                 write_vector(group, "roots", std::span<const std::int64_t>(roots));
                 write_vector(group, data.compressed ? "source_energies" : "energies",
                              std::span<const double>(energies));
+                if (!rdm_energies.empty())
+                    write_vector(group, "rdm_energies", std::span<const double>(rdm_energies));
             }
             if (data.packed) {
                 write_text(group, "packing", "symmetric_three_pairs");
@@ -767,6 +771,14 @@ void write_roots(hid_t file, const MultiRootSection& roots, const RestartIdentit
             const auto name = std::to_string(root);
             auto root_group = create_group(accepted, name.c_str());
             write_sites(root_group, roots.accepted[root]);
+        }
+        if (!roots.refinement.empty()) {
+            std::vector<std::uint64_t> bounds;
+            for (const auto& [first, last] : roots.refinement) {
+                bounds.push_back(first);
+                bounds.push_back(last);
+            }
+            write_vector(group, "refinement_groups", std::span<const std::uint64_t>(bounds));
         }
         return;
     }
@@ -946,6 +958,26 @@ MultiRootRestart read_roots(hid_t file, const RestartIdentity& identity,
                                          vm::base::text(root));
             (void)checked_norm_squared(std::get<Su2RetainedState>(root_capture.state), norms[root]);
             out.accepted.push_back(std::move(root_capture));
+        }
+        if (has_link(group, "refinement_groups")) {
+            const auto extent = vector_extent(group, "refinement_groups");
+            std::size_t next = 0U;
+            if (extent % 2U == 0U && extent <= 2U * (out.active_root + 1U)) {
+                const auto bounds =
+                    read_vector_exact<std::uint64_t>(group, "refinement_groups", extent);
+                for (std::size_t i = 0U; i < extent; i += 2U) {
+                    if (bounds[i] != next || bounds[i + 1U] < next ||
+                        bounds[i + 1U] > out.active_root)
+                        break;
+                    const auto last = static_cast<std::size_t>(bounds[i + 1U]);
+                    out.refinement.push_back({next, last});
+                    next = last + 1U;
+                }
+            }
+            if (next != out.active_root + 1U || 2U * out.refinement.size() != extent)
+                throw std::runtime_error(
+                    "checkpoint refinement groups do not cover roots 0 to the active root " +
+                    vm::base::text(out.active_root));
         }
         return out;
     }

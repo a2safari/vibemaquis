@@ -28,6 +28,10 @@ std::atomic<std::size_t> driver_held{0U};
 #endif
 
 RunEngine::~RunEngine() {
+    release();
+}
+
+void RunEngine::release() {
     dmrg_detail::OperationRegion cleanup_region(OperationPhase::cleanup);
     dmrg_detail::OperationRegion detail(OperationDetail::cleanup_engine);
     engine_.reset();

@@ -1516,3 +1516,44 @@ def test_refinement_option_round_trips_and_refines_a_state_averaged_checkpoint(
             ),
         )
     assert [warning.kind for warning in split.warnings] == [vm.WarningKind.REFINEMENT]
+
+
+def test_interrupted_refinement_resumes_from_its_checkpoint(tmp_path: Path) -> None:
+    h5py = pytest.importorskip("h5py")
+    fcidump = Path(__file__).resolve().parents[1] / "data/refinement/cas3_5_doublet.fcidump"
+    common = dict(sector=vm.SU2Sector(1), nroots=3, max_bond_dims=(16,))
+    vm.run(fcidump, vm.DMRGOpts(**common, chkp=tmp_path / "sa.h5"))
+    refine = dict(
+        **common, init_method="chkp", init_chkp=tmp_path / "sa.h5", refinement=[(0, 1), 2]
+    )
+    whole = vm.run(fcidump, vm.DMRGOpts(**refine))
+
+    def stop(line: str) -> None:
+        event = json.loads(line)
+        if event["stage"] == "root_begin" and event["root_index"] == 2:
+            raise RuntimeError("stopped")
+
+    with pytest.raises(vm.ProgressCallbackError):
+        vm.run(fcidump, vm.DMRGOpts(**refine, chkp=tmp_path / "cut.h5"), progress=stop)
+    # The interrupted run's checkpoint is only read when the resumed run writes another file.
+    saved = (tmp_path / "cut.h5").read_bytes()
+    resume = dict(**refine, restart=tmp_path / "cut.h5", chkp=tmp_path / "resumed.h5")
+    result = vm.run(fcidump, vm.DMRGOpts(**resume))
+    assert result.status == vm.Status.CONVERGED
+    assert result.restart == vm.RestartKind.CONTINUED
+    assert [len(root.sweeps) > 0 for root in result.roots] == [False, False, True]
+    assert (tmp_path / "cut.h5").read_bytes() == saved
+    for index, (root, expected) in enumerate(zip(result.roots, whole.roots, strict=True)):
+        assert root.energy == pytest.approx(expected.energy, abs=1e-9)
+        assert vm.load_wf(tmp_path / "resumed.h5", index).energy == root.energy
+
+    with h5py.File(tmp_path / "cut.h5", "r+") as stored:
+        path = next(
+            name
+            for name in ("roots/refinement_groups", "restart/roots/refinement_groups")
+            if name in stored
+        )
+        assert stored[path][()].tolist() == [0, 1]
+        stored[path][...] = [0, 0]
+    with pytest.raises(vm.ValidationFailedError, match="refinement groups do not cover"):
+        vm.run(fcidump, vm.DMRGOpts(**refine, restart=tmp_path / "cut.h5"))

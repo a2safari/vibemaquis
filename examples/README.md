@@ -16,6 +16,7 @@ TOML inputs run with the command-line tool, for example `vibemaquis examples/ch2
 | [`polyene_active_space.py`](polyene_active_space.py) | Automatic active-space selection from orbital entropies |
 | [`mn3o4-spin-density.toml`](mn3o4-spin-density.toml) | Spin-density matrices of the four lowest quartets of a Mn₃O₄ cluster, CAS(9,9), state-averaged |
 | [`mn3o4-csf-coefficients.toml`](mn3o4-csf-coefficients.toml), [`mn3o4-csfs.txt`](mn3o4-csfs.txt) | CI coefficients of ten CSFs in the four lowest quartets of a Mn₃O₄ cluster, CAS(9,9) |
+| [`mn3o4-state-avg.toml`](mn3o4-state-avg.toml), then [`mn3o4-refinement.toml`](mn3o4-refinement.toml) | Refining the four lowest quartets of a Mn₃O₄ cluster, CAS(9,9), one by one: each root is saved and measured when done, and an interrupted run resumes after it |
 | [`doublet-state-avg.toml`](doublet-state-avg.toml), then [`doublet-refinement.toml`](doublet-refinement.toml) | Refining a state-averaged run: a degenerate pair refined together, the next root on its own |
 
 Most integral files come from [`benchmarks/accuracy`](../benchmarks/README.md#accuracy). The polyene ones

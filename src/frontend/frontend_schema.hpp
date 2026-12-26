@@ -149,7 +149,8 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                "Same orbitals, irreps, electron count, spin, orbital order, root count, and "
                "method, integrals, core energy and weights. Continues sweeps under the new "
                "controls (changes other than dmrg.sweeps.max clear convergence and warn). "
-               "For a new run from its MPS use dmrg.init.method = chkp."},
+               "For a new run from its MPS use dmrg.init.method = chkp. With dmrg.roots.refinement "
+               "and its dmrg.init: resumes an interrupted refinement after its saved groups."},
     Descriptor{FieldId::system_spin_twice, "system.spin_twice", "system", "spin_twice",
                ValueCategory::integer, NoDefault::derived, "Target total spin as 2S.",
                "Nonnegative spin compatible with FCIDUMP; default |MS2|."},
@@ -319,7 +320,9 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                "`[0, 1, [2, 3], 4]`. Each group starts from its roots in the checkpoint and is "
                "optimized orthogonal to the roots of the groups before it: one root alone, a "
                "range state-averaged with its `dmrg.roots.weights`. Degenerate roots belong in "
-               "one range. The result, and its checkpoint, report the roots as `\"sequential\"`."},
+               "one range. Every finished group is saved to `output.chkp`, from which "
+               "`input.restart` resumes. The result, and its checkpoint, report the roots as "
+               "`\"sequential\"`."},
     Descriptor{FieldId::dmrg_extrapolate, "dmrg.extrapolation.bond_dims", "dmrg.extrapolation",
                "bond_dims", ValueCategory::integer_array, NoDefault::absent,
                "Energy extrapolation in the discarded fraction after the ground state converges.",
@@ -409,12 +412,13 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                "Exactly `\"quiet\"`, `\"sweep\"`, `\"site\"`, or `\"timing\"`."},
     Descriptor{FieldId::output_chkp, "output.chkp", "output", "chkp", ValueCategory::string,
                NoDefault::absent, "Checkpoint output destination.", "HDF5 checkpoint output path."},
-    Descriptor{
-        FieldId::output_measurements, "output.measure", "output", "measure", ValueCategory::string,
-        NoDefault::absent, "Unified HDF5 measurement output destination.",
-        "Written atomically after a run that converged or stopped at dmrg.sweeps.max. Contains "
-        "selected measurement groups, each with 0-based root indices and state provenance. "
-        "Orbital axes use original FCIDUMP order. Checkpoints remain in output.chkp."},
+    Descriptor{FieldId::output_measurements, "output.measure", "output", "measure",
+               ValueCategory::string, NoDefault::absent,
+               "Unified HDF5 measurement output destination.",
+               "Written atomically after a run that converged or stopped at dmrg.sweeps.max; a "
+               "refinement also replaces it after each group. Contains selected measurement "
+               "groups, each with 0-based root indices and state provenance. "
+               "Orbital axes use original FCIDUMP order. Checkpoints remain in output.chkp."},
     Descriptor{FieldId::output_result_yaml, "output.result_yaml", "output", "result_yaml",
                ValueCategory::string, NoDefault::absent, "Canonical result YAML destination.",
                "Commits after each complete sweep and at run end. Embeds resolved configuration; "

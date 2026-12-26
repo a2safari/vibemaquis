@@ -3,6 +3,7 @@
 #include "dmrg/roots/root_publication.hpp"
 #include "dmrg/roots/root_set_control.hpp"
 #include "dmrg/run/checkpoint_session.hpp"
+#include "dmrg/run/input_policy.hpp"
 #include "dmrg/run/multi_root_engine.hpp"
 #include "dmrg/run/su2_dmrg.hpp"
 #include "dmrg/run/su2_sweep_driver.hpp"
@@ -28,10 +29,14 @@
 namespace vibemaquis {
 namespace {
 
+using dmrg_detail::ChkpRuntime;
+using dmrg_detail::MultiRootRestart;
 using dmrg_detail::RestartState;
+using dmrg_detail::RootSetControl;
 using dmrg_detail::StateCapture;
 using dmrg_detail::Su2RetainedState;
 using dmrg_detail::ValidationError;
+using dmrg_detail::WFMetadata;
 
 // The sequential method's acceptance of an orthogonal root.
 constexpr double overlap_tolerance = 1.0e-8;
@@ -153,12 +158,9 @@ RestartState group_start(const RestartState& stored, std::size_t first, std::siz
     return out;
 }
 
-// A published root's state, owned anew.
-StateCapture owned_capture(const WF& wavefunction) {
-    const auto snapshot = detail::WFAccess::snapshot(wavefunction);
-    const auto& state = std::get<Su2RetainedState>(snapshot.state());
+StateCapture copy_state(const WFMetadata& metadata, const Su2RetainedState& state) {
     StateCapture capture;
-    capture.metadata = snapshot.metadata();
+    capture.metadata = metadata;
     std::vector<MpsTensor> sites;
     sites.reserve(state.sites.size());
     for (const auto& site : state.sites)
@@ -167,56 +169,139 @@ StateCapture owned_capture(const WF& wavefunction) {
     return capture;
 }
 
-// The refined roots as a finished sequential run's checkpoint: every root but the last accepted,
-// the last one active and complete. It is read like one (load_wf, dmrg.init.chkp_root).
-void write_refined_checkpoint(dmrg_detail::ChkpRuntime& runtime,
-                              const dmrg_detail::Su2PreparedDMRG& prepared, const DMRGOpts& opts,
-                              DMRGResult& output, std::span<const StateCapture> accepted) {
+// A published root's state, owned anew.
+StateCapture owned_capture(const WF& wavefunction) {
+    const auto snapshot = detail::WFAccess::snapshot(wavefunction);
+    return copy_state(snapshot.metadata(), std::get<Su2RetainedState>(snapshot.state()));
+}
+
+// The state-averaged checkpoint's energies and the group a refined root belongs to.
+void label_root(RootResult& result, std::size_t group, const MultiRootRestart& averaged) {
+    result.refinement_group = group;
+    result.state_avg_energy = averaged.energies[result.root_index];
+}
+
+// The roots of an earlier run's refinement checkpoint, kept as it left them: returns how many
+// groups they fill.
+std::size_t restore_refined(ChkpRuntime& runtime, const DMRGOpts& opts,
+                            std::span<const double> weights, const MultiRootRestart& averaged,
+                            RootSetControl& root_control, DMRGResult& output,
+                            std::vector<StateCapture>& accepted) {
+    auto& restart = *runtime.restart;
+    auto& stored = *restart.roots;
+    const auto& groups = stored.refinement;
+    const auto path = opts.chkp.restart->string();
+    if (groups.empty())
+        throw ValidationError("input.restart with dmrg.roots.refinement requires the checkpoint of "
+                              "an earlier refinement: " +
+                              path);
+    if (groups.size() > opts.refinement.size() ||
+        !std::equal(groups.begin(), groups.end(), opts.refinement.begin()))
+        throw ValidationError("dmrg.roots.refinement must begin with the groups the checkpoint has "
+                              "refined, " +
+                              dmrg_detail::refinement_text(groups) + ": got " +
+                              dmrg_detail::refinement_text(opts.refinement) + ": " + path);
+    for (std::size_t g = 0U; g < groups.size(); ++g) {
+        const auto [first, last] = groups[g];
+        double objective = 0.0, weight = 0.0;
+        for (std::size_t root = first; root <= last; ++root) {
+            const bool active = root == stored.active_root;
+            const bool converged =
+                active ? restart.recorded_converged : stored.accepted_converged[root] != 0U;
+            root_control.emit(
+                dmrg_detail::progress_root_transition(ProgressStage::root_begin, root));
+            RootResult result;
+            result.root_index = root;
+            result.status = converged ? Status::converged : Status::max_sweeps;
+            result.message = "refined root restored from its checkpoint";
+            result.objective_kind = last > first  ? RootObjective::state_avg
+                                    : first == 0U ? RootObjective::physical
+                                                  : RootObjective::constrained;
+            result.energy = active ? restart.previous_energy : stored.accepted_energies[root];
+            objective += weights[root] * *result.energy;
+            weight += weights[root];
+            auto capture = std::move(active ? restart.capture : stored.accepted[root]);
+            result.norm = std::sqrt(capture.metadata.norm_squared);
+            result.local_niterations = 0U;
+            label_root(result, g, averaged);
+            output.roots.push_back(std::move(result));
+            accepted.push_back(std::move(capture));
+            root_control.emit(
+                dmrg_detail::progress_root_transition(ProgressStage::root_accepted, root));
+            if (!converged)
+                runtime.restart_warnings.emplace_back(
+                    WarningKind::restart, "refined root " + std::to_string(root) +
+                                              " is kept from the checkpoint unconverged: its run "
+                                              "stopped at dmrg.sweeps.max");
+        }
+        for (std::size_t root = first; root <= last; ++root)
+            output.roots[root].objective = objective / weight;
+    }
+    if (!restart.changed.empty() && groups.size() < opts.refinement.size()) {
+        std::string keys;
+        for (const auto& key : restart.changed)
+            keys += (keys.empty() ? "" : ", ") + key;
+        runtime.restart_warnings.emplace_back(
+            WarningKind::restart,
+            "changes to " + keys + " apply to the roots still to refine; roots 0 to " +
+                std::to_string(stored.active_root) + " are kept from the checkpoint");
+    }
+    const auto restored = groups.size();
+    runtime.restart.reset();
+    return restored;
+}
+
+// The refined roots so far as a sequential run's checkpoint: every root but the last accepted,
+// the last one active and complete. It is read like one (load_wf, dmrg.init.chkp_root), and it
+// names its groups, so that a refinement resumes after them. `size` roots are new. `compact`
+// keeps, by root, the sites written in place of the accepted ones: only the writing rank has an
+// output, so the accepted states, which later groups are projected against on every rank, must
+// not depend on it.
+void write_refined_checkpoint(ChkpRuntime& runtime, const DMRGOpts& opts, const DMRGResult& output,
+                              std::span<const RefinementGroup> groups, std::size_t size,
+                              std::span<const StateCapture> accepted,
+                              std::map<std::size_t, std::vector<MpsTensor>>& compact) {
     const bool writes = runtime.options != nullptr && runtime.options->output;
     if (!writes && !runtime.result_commit)
         return;
-    auto sequential = opts;
-    sequential.refinement.clear();
-    sequential.excited_method = MultiRootMethod::sequential;
-    sequential.weights.clear();
-    sequential.init_method = InitMethod::random; // the session reads no checkpoint
-    sequential.init_chkp.clear();
-    dmrg_detail::begin_chkp_session(runtime, sequential, prepared.integral_identity(),
-                                    prepared.irreps(), prepared.target(), nullptr,
-                                    {.method = dmrg_detail::CheckpointMethod::sequential,
-                                     .nroots = accepted.size(),
-                                     .weights = {}});
-    runtime.record.input = output.input;
-    runtime.record.restart = RestartKind::started;
     const auto last = accepted.size() - 1U;
+    const auto sweeps = std::clamp<std::size_t>(output.roots[last].sweeps.size(), 1U,
+                                                std::max<std::size_t>(opts.max_sweeps, 1U));
+    if (writes && (size > 1U || sweeps < 2U)) {
+        // A root refined alone has the fewest multiplets once every bond was split in both
+        // directions, and its centre is where its last sweep ended. A state-averaged group's
+        // roots have neither. A continuation's next sweep runs in the direction its index gives
+        // and starts from the centre at that end.
+        for (std::size_t root = accepted.size() - size; root <= last; ++root)
+            compact.insert_or_assign(
+                root, minimal_single_root(retained(accepted[root]).sites,
+                                          root == last && !dmrg_detail::sweep_rightward(sweeps)));
+    }
+    const auto sites = [&](std::size_t root) -> std::span<const MpsTensor> {
+        const auto found = compact.find(root);
+        return found == compact.end() ? retained(accepted[root]).sites : found->second;
+    };
     auto& section = *runtime.roots;
-    // The section views the earlier roots: their compact copies live until the write is done.
-    std::vector<std::vector<MpsTensor>> earlier;
-    earlier.reserve(last);
+    section = {};
     for (std::size_t root = 0U; root < last; ++root) {
-        earlier.push_back(minimal_single_root(retained(accepted[root]).sites, false));
-        section.accepted.emplace_back(earlier.back());
+        section.accepted.emplace_back(sites(root));
         section.accepted_norms.push_back(accepted[root].metadata.norm_squared);
         section.accepted_energies.push_back(*output.roots[root].energy);
         section.accepted_converged.push_back(succeeded(output.roots[root].status) ? 1U : 0U);
     }
     section.active_root = last;
     section.objective_ever_converged = succeeded(output.roots[last].status);
+    section.refinement = groups;
     dmrg_detail::record_sweep(runtime, output.roots);
     if (writes) {
         const auto& root = output.roots[last];
         const auto& state = retained(accepted[last]);
-        const auto sweeps = std::clamp<std::size_t>(root.sweeps.size(), 1U,
-                                                    std::max<std::size_t>(opts.max_sweeps, 1U));
-        // A continuation's next sweep runs in the direction its index gives and starts from the
-        // centre at that end; the solvers publish their roots in either gauge.
-        const auto sites = minimal_single_root(state.sites, !dmrg_detail::sweep_rightward(sweeps));
-        dmrg_detail::write_chkp(runtime, *runtime.identity, accepted[last].metadata, sites,
+        dmrg_detail::write_chkp(runtime, *runtime.identity, accepted[last].metadata, sites(last),
                                 state.irreps, state.target, sweeps, *root.energy, std::nullopt,
                                 succeeded(root.status));
     }
     dmrg_detail::commit_sweep_result(runtime);
-    section.accepted.clear(); // no view outlives `earlier`
+    section = {}; // its views do not outlive this write
 }
 
 } // namespace
@@ -236,10 +321,10 @@ void dmrg_detail::solve_refinement(const Su2PreparedDMRG& prepared, const DMRGOp
                              : output.weights;
     output.excited_method = MultiRootMethod::sequential;
     output.weights.clear();
-    output.restart = RestartKind::started;
     output.roots.clear();
     output.roots.reserve(nroots);
     std::vector<StateCapture> accepted;
+    std::map<std::size_t, std::vector<MpsTensor>> compact; // checkpoint sites
     accepted.reserve(nroots);
     std::vector<double> norms;
     norms.reserve(nroots);
@@ -248,7 +333,51 @@ void dmrg_detail::solve_refinement(const Su2PreparedDMRG& prepared, const DMRGOp
         output.message = message;
     };
 
-    for (std::size_t g = 0U; g < opts.refinement.size(); ++g) {
+    // The run's own checkpoint is a sequential run's, written after every group.
+    auto& session = *context.chkp;
+    {
+        auto sequential = opts;
+        sequential.refinement.clear();
+        sequential.excited_method = MultiRootMethod::sequential;
+        sequential.weights.clear();
+        sequential.init_method = InitMethod::random; // the session does not read the start
+        sequential.init_chkp.clear();
+        begin_chkp_session(session, sequential, prepared.integral_identity(), prepared.irreps(),
+                           prepared.target(), nullptr,
+                           {.method = CheckpointMethod::sequential,
+                            .nroots = nroots,
+                            .weights = {},
+                            .refinement = true});
+    }
+    output.restart = session.restart ? RestartKind::continued : RestartKind::started;
+    session.record.input = output.input;
+    session.record.restart = output.restart;
+    // Lets the caller save results (measurements) before the next group. The engine's device
+    // memory is freed first: a measurement brings its own engine.
+    const auto commit_refined = [&] {
+        if (!session.refined_commit)
+            return;
+        context.engine->release();
+        session.refined_commit(
+            {.input = output.input, .roots = output.roots, .wavefunction = [&](std::size_t root) {
+                 auto copy = copy_state(accepted.at(root).metadata, retained(accepted[root]));
+                 copy.metadata.energy = output.roots[root].energy;
+                 copy.metadata.converged = succeeded(output.roots[root].status);
+                 copy.metadata.root = root;
+                 return detail::WFAccess::make(std::move(copy));
+             }});
+    };
+    std::size_t next_group = 0U;
+    if (session.restart) {
+        next_group =
+            restore_refined(session, opts, weights, *stored->roots, root_control, output, accepted);
+        for (const auto& capture : accepted)
+            norms.push_back(capture.metadata.norm_squared);
+        // The restored roots are measured with the next group, once that one is saved: a job
+        // too short to measure them all again still makes progress.
+    }
+
+    for (std::size_t g = next_group; g < opts.refinement.size(); ++g) {
         const auto [first, last] = opts.refinement[g];
         const auto size = last - first + 1U;
         std::vector<std::span<const MpsTensor>> references;
@@ -342,8 +471,7 @@ void dmrg_detail::solve_refinement(const Su2PreparedDMRG& prepared, const DMRGOp
         }
 
         for (auto& result : results) {
-            result.refinement_group = g;
-            result.state_avg_energy = stored->roots->energies[result.root_index];
+            label_root(result, g, *stored->roots);
             output.roots.push_back(std::move(result));
         }
         if (captures.size() != size) {
@@ -357,6 +485,9 @@ void dmrg_detail::solve_refinement(const Su2PreparedDMRG& prepared, const DMRGOp
             norms.push_back(capture.metadata.norm_squared);
             accepted.push_back(std::move(capture));
         }
+        write_refined_checkpoint(session, opts, output, std::span(opts.refinement).first(g + 1U),
+                                 size, accepted, compact);
+        commit_refined();
     }
 
     OperationRegion publication_region(OperationPhase::publication);
@@ -366,7 +497,6 @@ void dmrg_detail::solve_refinement(const Su2PreparedDMRG& prepared, const DMRGOp
         validate_final_normalized_gram(context.engine->get(), accepted, prepared.algebra());
     }
     root_control.emit(FinalGramCompleteProgress{});
-    write_refined_checkpoint(*context.chkp, prepared, opts, output, accepted);
     detail::RootPublication::publish(output, std::move(accepted), unordered);
 }
 

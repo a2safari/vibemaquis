@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,8 @@ struct PreparedDMRGInput {
 // Load and validate input once, and decide checkpoint initialization before tensor I/O.
 [[nodiscard]] PreparedDMRGInput prepare_dmrg_input(DMRGOpts&, const ParsedInput*, MultiRootMethod);
 [[nodiscard]] MultiRootMethod root_method(const DMRGOpts&);
+// The groups as the input spells them, e.g. [0, [1, 2]].
+[[nodiscard]] std::string refinement_text(std::span<const RefinementGroup> groups);
 void validate_common_request_controls(const DMRGOpts& opts);
 void validate_fcidump_source(const FcidumpSource& source);
 void validate_order(std::span<const std::size_t> order, std::size_t count);

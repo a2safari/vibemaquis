@@ -70,6 +70,9 @@ struct MultiRootSection {
     std::span<const MpsTensor> centers;
     std::size_t center_site = 0;
     std::vector<double> energies;
+    // Sequential, written by a refinement: its finished groups, which cover roots 0 to the active
+    // one. A refinement resumes after them.
+    std::span<const RefinementGroup> refinement;
 };
 
 // The same, as read back.
@@ -82,6 +85,7 @@ struct MultiRootRestart {
     std::vector<MpsTensor> centers;
     std::size_t center_site = 0;
     std::vector<double> energies;
+    std::vector<RefinementGroup> refinement; // empty: not a refinement's checkpoint
 };
 
 // Where a run's stability check stands: a stability sweep is next (`pending`), or the last one
@@ -163,6 +167,7 @@ struct MeasurementRow {
     std::size_t bra = 0U, ket = 0U;
     double bra_energy = 0.0, ket_energy = 0.0;
     std::vector<std::vector<double>> tensors;
+    std::optional<double> rdm_energy = {}; // rdm2 rows: the energy of the measured G1 and G2
 };
 struct MeasurementGroup {
     std::string name;

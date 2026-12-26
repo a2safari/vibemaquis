@@ -226,9 +226,7 @@ std::filesystem::file_status inspected_status(const std::filesystem::path& path,
 }
 
 void validate_filesystem_paths(const ResolvedConfiguration& config) {
-    if (config.opts.chkp.restart || !config.opts.init_chkp.empty()) {
-        const auto checkpoint = config.opts.chkp.restart.value_or(config.opts.init_chkp);
-        const auto label = config.opts.chkp.restart ? "restart input" : "dmrg.init.chkp input";
+    const auto readable = [](const std::filesystem::path& checkpoint, std::string_view label) {
         const auto status = inspected_status(checkpoint, label);
         if (status.type() == std::filesystem::file_type::not_found)
             throw FrontendIoError(std::string(label) + " does not exist: " + checkpoint.string());
@@ -238,7 +236,11 @@ void validate_filesystem_paths(const ResolvedConfiguration& config) {
         std::ifstream input(checkpoint, std::ios::binary);
         if (!input)
             throw FrontendIoError("cannot read " + std::string(label) + " " + checkpoint.string());
-    }
+    };
+    if (config.opts.chkp.restart)
+        readable(*config.opts.chkp.restart, "restart input");
+    if (!config.opts.init_chkp.empty())
+        readable(config.opts.init_chkp, "dmrg.init.chkp input");
 
     const auto output = [&](std::string_view label,
                             const std::optional<std::filesystem::path>& path, bool exclusive) {

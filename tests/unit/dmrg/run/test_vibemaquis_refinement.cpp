@@ -1,4 +1,5 @@
 #include "vibemaquis/dmrg.hpp"
+#include "vibemaquis/progress.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_message.hpp>
@@ -6,10 +7,12 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -372,4 +375,233 @@ TEST_CASE("a refined state-averaged group with projections reports no stability 
     REQUIRE(leading.roots[0].instabilities == 0U);
     REQUIRE(leading.roots[1].instabilities == 0U);
     cleanup(checkpoint);
+}
+
+TEST_CASE("a refinement saves every refined group and resumes after the saved ones",
+          "[vibemaquis][refinement][chkp]") {
+    DMRGOpts request{FcidumpPath{std::filesystem::path(VM_TEST_SOURCE_DIR) /
+                                 "tests/data/c2-ccpvdz-cas66.fcidump"},
+                     Su2Sector{0}};
+    request.max_bond_dims = {200U};
+    request.max_sweeps = 20U;
+    request.energy_tol = 1.0e-10;
+    request.davidson_tol = 1.0e-9;
+    request.execution.cpu_threads = 1U;
+    request.nroots = 4U;
+    const auto start = temporary("c2-sa-resume.h5");
+    const auto saved = temporary("c2-refined-resume.h5");
+    cleanup(start);
+    auto averaged = request;
+    averaged.max_bond_dims = {24U};
+    averaged.max_sweeps = 10U;
+    averaged.chkp.output = start;
+    (void)run(averaged);
+    REQUIRE(std::filesystem::exists(start));
+
+    const std::vector<RefinementGroup> groups{{0U, 0U}, {1U, 2U}, {3U, 3U}};
+    auto refinement = request;
+    refinement.init_method = InitMethod::chkp;
+    refinement.init_chkp = start.string();
+    refinement.refinement = groups;
+    const auto whole = run(refinement);
+    INFO(whole.message);
+    REQUIRE(whole.status == Status::converged);
+    refinement.chkp.output = saved;
+
+    // The run dies when it begins the group of root `next`: every group before it is on disk.
+    for (const std::size_t next : {1U, 3U}) {
+        INFO("stopped before root " << next);
+        cleanup(saved);
+        auto stopped = refinement;
+        stopped.progress_callback = [&](const ProgressEvent& event) {
+            if (progress_stage(event) == ProgressStage::root_begin &&
+                progress_root_index(event) == next)
+                throw std::runtime_error("stopped");
+        };
+        REQUIRE_FALSE(published(run(stopped).status));
+        for (std::size_t root = 0U; root < 4U; ++root) {
+            if (root >= next) {
+                REQUIRE_THROWS(load_wf(saved.string(), root));
+                continue;
+            }
+            const auto stored = load_wf(saved.string(), root);
+            REQUIRE(*stored.energy() == Catch::Approx(*whole.roots[root].energy).margin(1.0e-10));
+            REQUIRE(stored.converged() == true);
+        }
+
+        auto resumed = refinement;
+        resumed.chkp.restart = saved;
+        std::vector<std::size_t> swept;
+        resumed.progress_callback = [&](const ProgressEvent& event) {
+            if (progress_stage(event) == ProgressStage::root_begin)
+                swept.push_back(*progress_root_index(event));
+        };
+        const auto result = run(resumed);
+        INFO(result.message);
+        REQUIRE(result.status == Status::converged);
+        REQUIRE(result.restart == RestartKind::continued);
+        REQUIRE(result.warnings.size() == whole.warnings.size());
+        REQUIRE(result.roots.size() == 4U);
+        for (std::size_t root = 0U; root < 4U; ++root) {
+            INFO("root " << root);
+            const auto& refined = result.roots[root];
+            // The saved roots are not swept again.
+            REQUIRE(refined.sweeps.empty() == (root < next));
+            REQUIRE(*refined.energy == Catch::Approx(*whole.roots[root].energy).margin(1.0e-9));
+            REQUIRE(refined.objective_kind == whole.roots[root].objective_kind);
+            REQUIRE(*refined.objective ==
+                    Catch::Approx(*whole.roots[root].objective).margin(1.0e-9));
+            REQUIRE(refined.refinement_group == whole.roots[root].refinement_group);
+            REQUIRE(refined.state_avg_energy == whole.roots[root].state_avg_energy);
+        }
+        require_orthonormal_roots(result);
+        // The finished checkpoint holds every root; resuming it sweeps nothing.
+        const auto again = run(resumed);
+        INFO(again.message);
+        REQUIRE(again.status == Status::converged);
+        for (std::size_t root = 0U; root < 4U; ++root) {
+            REQUIRE(again.roots[root].sweeps.empty());
+            REQUIRE(std::abs(overlap(*again.roots[root].wf, *result.roots[root].wf)) ==
+                    Catch::Approx(1.0).margin(1.0e-10));
+        }
+    }
+
+    // Later groups and the controls of the roots still to refine may change; the saved roots stay.
+    cleanup(saved);
+    auto stopped = refinement;
+    stopped.progress_callback = [&](const ProgressEvent& event) {
+        if (progress_stage(event) == ProgressStage::root_begin && progress_root_index(event) == 1U)
+            throw std::runtime_error("stopped");
+    };
+    (void)run(stopped);
+    auto changed = refinement;
+    changed.chkp.restart = saved;
+    changed.refinement = {{0U, 0U}, {1U, 3U}};
+    changed.energy_tol = 1.0e-8;
+    const auto regrouped = run(changed);
+    INFO(regrouped.message);
+    REQUIRE(regrouped.status == Status::converged);
+    REQUIRE(regrouped.roots[0].sweeps.empty());
+    REQUIRE(regrouped.roots[3].refinement_group == 1U);
+    bool told = false;
+    for (const auto& warning : regrouped.warnings)
+        told |= warning.kind == WarningKind::restart &&
+                warning.message.find("dmrg.sweeps.energy_tol") != std::string::npos;
+    REQUIRE(told);
+    cleanup(start);
+    cleanup(saved);
+}
+
+TEST_CASE("a refinement resumes only from a refinement with the same leading groups",
+          "[vibemaquis][refinement][validation]") {
+    const auto start = temporary("doublet-sa-reject.h5");
+    const auto saved = temporary("doublet-refined-reject.h5");
+    (void)state_averaged(start);
+    cleanup(saved);
+    const auto fails = [](const DMRGOpts& request, std::string_view expected) {
+        const auto result = run(request);
+        INFO(result.message);
+        REQUIRE(result.status == Status::validation_failed);
+        REQUIRE(result.message.find(expected) != std::string::npos);
+    };
+    auto request = refinement_opts(start, {{0U, 1U}, {2U, 2U}});
+    // Each group replaces the output: it must not be the start a resumed run reads again.
+    auto overwriting = request;
+    overwriting.chkp.output = start;
+    fails(overwriting, "would overwrite its state-averaged checkpoint");
+
+    request.chkp.output = saved;
+    REQUIRE(succeeded(run(request).status));
+    auto regrouped = request;
+    regrouped.chkp.restart = saved;
+    regrouped.refinement = {{0U, 0U}, {1U, 2U}};
+    fails(regrouped, "must begin with the groups the checkpoint has refined, [[0, 1], 2]");
+
+    // A plain sequential run's checkpoint has no refined groups.
+    auto sequential = doublet_opts();
+    sequential.excited_method = MultiRootMethod::sequential;
+    sequential.chkp.output = saved;
+    cleanup(saved);
+    (void)run(sequential); // converged or not, it leaves a checkpoint
+    REQUIRE(std::filesystem::exists(saved));
+    auto resumed = request;
+    resumed.chkp.restart = saved;
+    fails(resumed, "requires the checkpoint of an earlier refinement");
+    // Without a refinement, input.restart still excludes a checkpoint start.
+    auto plain = resumed;
+    plain.refinement.clear();
+    fails(plain, "input.restart requires default dmrg.init");
+    cleanup(start);
+    cleanup(saved);
+}
+
+TEST_CASE("a refinement's states do not depend on writing its checkpoint",
+          "[vibemaquis][refinement][chkp]") {
+    // Only the writing rank of an MPI run has an output; every rank projects against its own copy
+    // of the refined roots.
+    DMRGOpts request{FcidumpPath{std::filesystem::path(VM_TEST_SOURCE_DIR) /
+                                 "tests/data/c2-ccpvdz-cas66.fcidump"},
+                     Su2Sector{0}};
+    request.max_bond_dims = {24U};
+    request.max_sweeps = 10U;
+    request.execution.cpu_threads = 1U;
+    request.nroots = 4U;
+    const auto start = temporary("c2-sa-written.h5");
+    const auto saved = temporary("c2-refined-written.h5");
+    cleanup(start);
+    cleanup(saved);
+    auto averaged = request;
+    averaged.chkp.output = start;
+    (void)run(averaged);
+    request.max_bond_dims = {200U};
+    request.init_method = InitMethod::chkp;
+    request.init_chkp = start.string();
+    request.refinement = {{0U, 0U}, {1U, 2U}, {3U, 3U}};
+    const auto unwritten = run(request);
+    request.chkp.output = saved;
+    const auto written = run(request);
+    INFO(written.message);
+    REQUIRE(published(written.status));
+    for (std::size_t root = 0U; root < 4U; ++root) {
+        INFO("root " << root);
+        REQUIRE(*written.roots[root].energy == *unwritten.roots[root].energy);
+        const auto actual = rdm1(*written.roots[root].wf),
+                   expected = rdm1(*unwritten.roots[root].wf);
+        REQUIRE(std::ranges::equal(actual.values(), expected.values()));
+    }
+    cleanup(start);
+    cleanup(saved);
+}
+
+TEST_CASE("a resumed refinement keeps an unconverged root and accepts a lower sweep limit",
+          "[vibemaquis][refinement][chkp]") {
+    const auto start = temporary("doublet-sa-limit.h5");
+    const auto saved = temporary("doublet-refined-limit.h5");
+    (void)state_averaged(start);
+    cleanup(saved);
+    auto request = refinement_opts(start, {{0U, 1U}, {2U, 2U}});
+    request.chkp.output = saved;
+    request.max_sweeps = 3U; // the shortest run that can converge has four
+    auto stopped = request;
+    stopped.progress_callback = [](const ProgressEvent& event) {
+        if (progress_stage(event) == ProgressStage::root_begin && progress_root_index(event) == 2U)
+            throw std::runtime_error("stopped");
+    };
+    REQUIRE_FALSE(published(run(stopped).status));
+    request.chkp.restart = saved;
+    request.max_sweeps = 2U;
+    const auto result = run(request);
+    INFO(result.message);
+    REQUIRE(result.status == Status::max_sweeps);
+    REQUIRE(result.roots.size() == 3U);
+    REQUIRE(result.roots[0].status == Status::max_sweeps);
+    REQUIRE(result.roots[0].sweeps.empty());
+    REQUIRE(result.roots[2].sweeps.size() == 2U);
+    std::size_t kept = 0U;
+    for (const auto& warning : result.warnings)
+        kept +=
+            warning.message.find("is kept from the checkpoint unconverged") != std::string::npos;
+    REQUIRE(kept == 2U);
+    cleanup(start);
+    cleanup(saved);
 }

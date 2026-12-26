@@ -1,0 +1,17 @@
+# Mn3O4 CAS(9,9): the four lowest, nearly degenerate quartets (within 0.9 mEh), state-averaged at
+# a small bond dimension. mn3o4-refinement.toml then refines each root on its own.
+[input]
+fcidump = "mn3o4_cas99.fcidump"   # MS2 = 3: a quartet
+
+[dmrg.init]
+method = "occ"
+occ = [1, 1, 1, 1, 1, 1, 1, 1, 1]   # every orbital singly occupied
+
+[dmrg.bond_dims]
+max = [64]
+
+[dmrg.roots]
+count = 4
+
+[output]
+chkp = "mn3o4-state-avg.chkp.h5"

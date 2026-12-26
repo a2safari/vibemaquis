@@ -1,5 +1,6 @@
 #include "dmrg/measurement/rdm_measurement.hpp"
 #include "base/text.hpp"
+#include "dmrg/hamiltonian/integrals.hpp"
 #include "dmrg/measurement/rdm_sweep.hpp"
 #include "dmrg/symmetry/point_group.hpp"
 #include "dmrg/tensor/wf_state.hpp"
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
@@ -66,6 +68,23 @@ void validate_rdm12(const WF& wavefunction, std::span<const double> rdm1,
                                       ", expected " + vm::base::text(expected) + ", tolerance " +
                                       vm::base::text(tolerance(sum, expected, k)));
     }
+}
+double rdm_energy(const FcidumpData& integrals, std::span<const double> rdm1,
+                  std::span<const double> rdm2) {
+    const auto l = integrals.norb;
+    const auto& two_body = integrals.two_body.data;
+    if (rdm1.size() != l * l || rdm2.size() != two_body.size())
+        throw std::invalid_argument("RDM energy needs G1 and G2 over the integrals' " +
+                                    vm::base::text(l) + " orbitals: got " +
+                                    vm::base::text(rdm1.size()) + " and " +
+                                    vm::base::text(rdm2.size()) + " elements");
+    double one = 0.0, two = 0.0;
+    for (std::size_t p = 0; p < l; ++p)
+        for (std::size_t q = 0; q < l; ++q)
+            one += integrals.one_body(p, q) * rdm1[p * l + q];
+    for (std::size_t i = 0; i < two_body.size(); ++i)
+        two += two_body[i] * rdm2[i];
+    return integrals.core_energy + (one + 0.5 * two);
 }
 std::vector<double> measure_selected(const WF& wavefunction, std::vector<SweepElement> elements,
                                      const Execution& execution) {

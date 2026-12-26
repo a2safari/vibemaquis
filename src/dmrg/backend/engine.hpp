@@ -29,6 +29,9 @@ public:
             engine_ = make_engine(spec_);
         return *engine_;
     }
+    // Frees the engine and its device memory; the next get() makes a new one. No route may be
+    // using it.
+    void release();
 
 private:
     Execution spec_;

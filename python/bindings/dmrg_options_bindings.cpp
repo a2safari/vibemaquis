@@ -581,7 +581,9 @@ void register_dmrg_options_bindings(nb::module_& module) {
                 if (options.init_occ_bias < 0.0 || options.init_occ_bias > 1.0)
                     throw value_error("init_occ_bias must be in [0,1]");
             }
-            if (!restart.is_none() && options.init_method != vibemaquis::InitMethod::random)
+            // A refinement resumes with its init_chkp.
+            if (!restart.is_none() && refinement.is_none() &&
+                options.init_method != vibemaquis::InitMethod::random)
                 throw value_error("restart requires init_method=random and no init_occ");
             if (!max_bond_dims.is_none())
                 options.max_bond_dims = size_sequence(max_bond_dims, "max_bond_dims", false);
