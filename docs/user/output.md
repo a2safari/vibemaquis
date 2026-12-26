@@ -37,6 +37,7 @@ leading root/pair axis. Scalar text datasets are UTF-8 strings.
 |---|---|---|
 | `/rdm1/values` | `(R,L,L)` | Spin-summed 1-RDM, selected by `rdm1` or `rdm12`. |
 | `/rdm2/values` | `(R,L,L,L,L)` | Spin-summed 2-RDM, selected by `rdm2` or `rdm12`. |
+| `/rdm2/rdm_energies` | `(R,)` | Energy of the measured state from its 1- and 2-RDM, always written with `/rdm2/values`; see [below](#energy-from-the-rdms). |
 | `/rdm3/values` | `(R,P)` | Packed 3-RDM, selected by `rdm3` or returned by `rdm3_fock`. |
 | `/rdm3_fock/values` | `(R,P)` | Packed Fock-contracted 4-RDM, selected only by `rdm3_fock`. |
 | `/trdm12/rdm1` | `(T,L,L)` | Transition 1-RDMs for exactly the `trdm12` pairs. |
@@ -78,6 +79,16 @@ The spin-summed convention is
 `G1[p,q] = sum_s <bra|a†(p,s) a(q,s)|ket>` and
 `G2[p,q,r,s] = sum_ab <bra|a†(p,a) a†(r,b) a(s,b) a(q,a)|ket>`, divided by the
 recorded normalization. Diagonal traces are `N` and `N(N-1)`.
+
+### Energy from the RDMs
+
+`/rdm2/rdm_energies` holds, for each root,
+`E = E_core + sum_pq h[p,q] G1[p,q] + 1/2 sum_pqrs (pq|rs) G2[p,q,r,s]`, contracted with the
+FCIDUMP integrals. It is the energy expectation value of the stored wavefunction, while
+`/rdm2/energies` is the energy the last sweep reported; for a sound measurement the two agree
+closely. With `rdm2` alone the 1-RDM is measured for this energy but not stored. Agreement does
+not show that the RDMs are converged: their error is first order in the wavefunction's, the
+energy's second order.
 
 ### Packing and Fock tuple access
 

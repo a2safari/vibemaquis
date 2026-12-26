@@ -1,4 +1,5 @@
 #pragma once
+#include "dmrg/hamiltonian/integrals.hpp"
 #include "dmrg/measurement/rdm_sweep.hpp"
 #include "vibemaquis/dmrg.hpp"
 #include <cstddef>
@@ -11,6 +12,10 @@ namespace vibemaquis::measurement_detail {
 // SweepNumericalError.
 void validate_rdm12(const WF& wavefunction, std::span<const double> rdm1,
                     std::span<const double> rdm2);
+// Energy of a state from its spin-summed G1 and G2 (row-major, in the integrals' orbital order):
+// E_core + sum_pq h[p,q] G1[p,q] + 1/2 sum_pqrs (pq|rs) G2[p,q,r,s].
+[[nodiscard]] double rdm_energy(const FcidumpData& integrals, std::span<const double> rdm1,
+                                std::span<const double> rdm2);
 // The elements' values in request order (element i lands in slot i) from one host sweep that
 // takes the wavefunction's lease. Throws SweepNumericalError on a nonfinite value.
 [[nodiscard]] std::vector<double> measure_selected(const WF& wavefunction,

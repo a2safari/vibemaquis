@@ -167,6 +167,7 @@ struct MeasurementRow {
     std::size_t bra = 0U, ket = 0U;
     double bra_energy = 0.0, ket_energy = 0.0;
     std::vector<std::vector<double>> tensors;
+    std::optional<double> rdm_energy = {}; // rdm2 rows: the energy of the measured G1 and G2
 };
 struct MeasurementGroup {
     std::string name;

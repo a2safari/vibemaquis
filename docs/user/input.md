@@ -364,7 +364,7 @@ uses its existing host implementation.
 | Key | Type and default | Meaning |
 |---|---|---|
 | `measure.rdm1` | boolean; `false` | Dense 1-RDM only. |
-| `measure.rdm2` | boolean; `false` | Dense 2-RDM only. |
+| `measure.rdm2` | boolean; `false` | Dense 2-RDM only, with its [energy](output.md#energy-from-the-rdms). |
 | `measure.rdm12` | boolean; `false` | Dense 1- and 2-RDMs; shares work and output with `rdm1`/`rdm2`. |
 | `measure.rdm3` | boolean; `false` | Packed 3-RDM only; no Fock energies required. |
 | `measure.rdm3_fock` | boolean; `false` | Packed 3-RDM and Fock-contracted 4-RDM, as the Python tuple. Requires `fock_diagonal`; shares its 3-RDM with `rdm3`. |

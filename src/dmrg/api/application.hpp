@@ -29,6 +29,9 @@ public:
     [[nodiscard]] static const PreparedInput& prepared_input(const DMRGOpts& opts) noexcept;
     static void attach_fcidump_input(DMRGOpts& opts, dmrg_detail::ParsedInput&& input);
     static void attach_direct_input(DMRGOpts& opts, dmrg_detail::ParsedInput&& input);
+    // Energy of a state from its G1 and G2 and the integrals `opts` carries (its prepared input).
+    [[nodiscard]] static double rdm_energy(const DMRGOpts& opts, std::span<const double> rdm1,
+                                           std::span<const double> rdm2);
     static void validate_common_controls(const DMRGOpts& opts);
     // Two stages of the same run, so direct bindings validate before converting integrals.
     [[nodiscard]] static bool validate_controls(const DMRGOpts&, DMRGResult&) noexcept;

@@ -42,6 +42,7 @@
 #include <iterator>
 #include <limits>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -379,6 +380,14 @@ void detail::DMRGFrontendAccess::attach_fcidump_input(DMRGOpts& opts,
 void detail::DMRGFrontendAccess::attach_direct_input(DMRGOpts& opts,
                                                      dmrg_detail::ParsedInput&& input) {
     attach_fcidump_input(opts, std::move(input));
+}
+
+double detail::DMRGFrontendAccess::rdm_energy(const DMRGOpts& opts, std::span<const double> rdm1,
+                                              std::span<const double> rdm2) {
+    const auto& input = prepared_input(opts);
+    if (!input)
+        throw std::logic_error("the RDM energy needs the run's prepared integrals");
+    return measurement_detail::rdm_energy(input->integrals, rdm1, rdm2);
 }
 
 std::vector<std::size_t> detail::DMRGFrontendAccess::fiedler_order(const DMRGResult& result,

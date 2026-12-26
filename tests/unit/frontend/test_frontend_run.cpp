@@ -642,6 +642,10 @@ TEST_CASE("explicit diagonal selectors publish only selected ranks with H4 publi
         const auto expected = vibemaquis::rdm2(wf);
         compare("rdm2/values", expected.values());
         REQUIRE(dataset_shape(file, "rdm2/values") == std::vector<hsize_t>{1, 4, 4, 4, 4});
+        // The sites are in another order than the integrals and the RDMs.
+        const auto energy = read_dataset(file, "rdm2/rdm_energies");
+        REQUIRE(energy.size() == 1U);
+        REQUIRE(energy[0] == Catch::Approx(*result.roots[0].energy).epsilon(0).margin(1e-11));
     }
     if (selected == "rdm3" || selected == "rdm3_fock") {
         const auto expected = vibemaquis::rdm3(wf);
@@ -690,13 +694,16 @@ TEST_CASE("unified frontend writes every root's energy and dense and transition 
     const auto energies = read_dataset(*config.measurements_output, "rdm1/energies");
     const auto one = read_dataset(*config.measurements_output, "rdm1/values");
     const auto two = read_dataset(*config.measurements_output, "rdm2/values");
+    const auto rdm_energies = read_dataset(*config.measurements_output, "rdm2/rdm_energies");
     const auto norb = result.input.nsites;
     REQUIRE(energies.size() == 3U);
+    REQUIRE(rdm_energies.size() == 3U);
     REQUIRE(one.size() == 3U * norb * norb);
     REQUIRE(two.size() == 3U * norb * norb * norb * norb);
     for (std::size_t root = 0U; root < 3U; ++root) {
         CAPTURE(root);
         REQUIRE(energies[root] == *result.roots[root].energy);
+        REQUIRE(rdm_energies[root] == Catch::Approx(energies[root]).epsilon(0).margin(1e-10));
         const auto expected = vibemaquis::rdm12(*result.roots[root].wf);
         const auto rdm1 = expected.rdm1.values();
         const auto rdm2 = expected.rdm2.values();
@@ -944,9 +951,9 @@ TEST_CASE("a killed refinement leaves its finished roots measured and resumes to
     REQUIRE(::waitpid(child, &status, 0) == child);
     REQUIRE(WIFEXITED(status));
     REQUIRE(WEXITSTATUS(status) == 73);
-    const std::vector<const char*> datasets{"rdm1/values",        "rdm2/values", "trdm12/rdm1",
-                                            "trdm12/rdm2",        "rdm3/values", "rdm3_fock/values",
-                                            "spin_density/values"};
+    const std::vector<const char*> datasets{
+        "rdm1/values", "rdm2/values",      "trdm12/rdm1",         "trdm12/rdm2",
+        "rdm3/values", "rdm3_fock/values", "spin_density/values", "rdm2/rdm_energies"};
     for (const auto* name : datasets) {
         INFO(name);
         const auto partial = read_dataset(resumed, name);

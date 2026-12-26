@@ -189,7 +189,8 @@ private:
     // Adds a pair's row where `order`, the request, places it, to its group: `shape`, without
     // rows, when it is the first.
     void add(const MeasurementGroup& shape, std::span<const Pair> order, const Pair& pair,
-             const RefinedRoots& available, std::vector<std::vector<double>> tensors) {
+             const RefinedRoots& available, std::vector<std::vector<double>> tensors,
+             std::optional<double> rdm_energy = {}) {
         // The groups' order in the file, whichever is measured first.
         constexpr std::array<std::string_view, 8U> names{
             "rdm1", "rdm2", "trdm12", "rdm3", "rdm3_fock", "trdm3", "trdm3_fock", "spin_density"};
@@ -207,8 +208,9 @@ private:
         const auto next = std::ranges::find_if(group->rows, [&](const MeasurementRow& row) {
             return requested({row.bra, row.ket}) > requested(pair);
         });
-        group->rows.insert(next, {pair.first, pair.second, *available.roots[pair.first].energy,
-                                  *available.roots[pair.second].energy, std::move(tensors)});
+        group->rows.insert(next,
+                           {pair.first, pair.second, *available.roots[pair.first].energy,
+                            *available.roots[pair.second].energy, std::move(tensors), rdm_energy});
         added_ = true;
     }
 
@@ -259,11 +261,16 @@ private:
                 auto result = densities(one && two ? "rdm12"
                                         : one      ? "rdm1"
                                                    : "rdm2",
-                                        pair, wf, wf, (one ? 1U : 0U) | (two ? 2U : 0U), false);
+                                        pair, wf, wf, two ? 3U : 1U, false);
+                // The energy needs G1 as well, stored or not.
+                std::optional<double> energy;
+                if (two)
+                    energy = vibemaquis::detail::DMRGFrontendAccess::rdm_energy(
+                        config_.opts, result.rdm1, result.rdm2);
                 if (one)
                     add(g1, order, pair, available, one_tensor(std::move(result.rdm1)));
                 if (two)
-                    add(g2, order, pair, available, one_tensor(std::move(result.rdm2)));
+                    add(g2, order, pair, available, one_tensor(std::move(result.rdm2)), energy);
             }
         const MeasurementGroup transition{
             "trdm12", true, false, false, {"rdm1", "rdm2"}, {{L, L}, {L, L, L, L}}, {}, {}};

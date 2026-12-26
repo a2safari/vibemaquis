@@ -666,14 +666,18 @@ void write_measurements_file(ChkpReservation& reservation, const MeasurementOutp
                              std::span<const double>(ket_energies));
             } else {
                 std::vector<std::int64_t> roots;
-                std::vector<double> energies;
+                std::vector<double> energies, rdm_energies;
                 for (const auto& row : data.rows) {
                     roots.push_back(static_cast<std::int64_t>(row.bra));
                     energies.push_back(row.bra_energy);
+                    if (row.rdm_energy)
+                        rdm_energies.push_back(*row.rdm_energy);
                 }
                 write_vector(group, "roots", std::span<const std::int64_t>(roots));
                 write_vector(group, data.compressed ? "source_energies" : "energies",
                              std::span<const double>(energies));
+                if (!rdm_energies.empty())
+                    write_vector(group, "rdm_energies", std::span<const double>(rdm_energies));
             }
             if (data.packed) {
                 write_text(group, "packing", "symmetric_three_pairs");
