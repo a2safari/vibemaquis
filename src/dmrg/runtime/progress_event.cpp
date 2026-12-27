@@ -96,6 +96,8 @@ std::string_view stage_name(ProgressStage stage) noexcept {
         return "extrapolation_begin";
     case ProgressStage::extrapolation_point:
         return "extrapolation_point";
+    case ProgressStage::fiedler_order:
+        return "fiedler_order";
     }
     return "";
 }
@@ -129,8 +131,8 @@ void append_boundary(std::string& out, const BoundaryStepProgress& fields) {
 }
 
 template <class T>
-void append_array(std::string& out, std::string_view name, const std::vector<T>& values) {
-    out += ",\"" + std::string(name) + "\":[";
+void append_values(std::string& out, const std::vector<T>& values) {
+    out.push_back('[');
     for (std::size_t index = 0U; index < values.size(); ++index) {
         if (index != 0U)
             out.push_back(',');
@@ -140,6 +142,12 @@ void append_array(std::string& out, std::string_view name, const std::vector<T>&
             out += std::to_string(values[index]);
     }
     out.push_back(']');
+}
+
+template <class T>
+void append_array(std::string& out, std::string_view name, const std::vector<T>& values) {
+    out += ",\"" + std::string(name) + "\":";
+    append_values(out, values);
 }
 
 void append_phases(std::string& out, const std::optional<UpdatePhaseWallSecondsProgress>& phases) {
@@ -197,7 +205,8 @@ ProgressStage progress_stage(const ProgressEvent& event) noexcept {
                 return ProgressStage::state_avg_sweep_complete;
             },
             [](const ExtrapolationBeginProgress&) { return ProgressStage::extrapolation_begin; },
-            [](const ExtrapolationPointProgress&) { return ProgressStage::extrapolation_point; }},
+            [](const ExtrapolationPointProgress&) { return ProgressStage::extrapolation_point; },
+            [](const FiedlerOrderProgress&) { return ProgressStage::fiedler_order; }},
         event);
 }
 
@@ -369,6 +378,17 @@ std::string progress_event_to_json(const ProgressEvent& event,
                        ",\"sweeps\":" + std::to_string(value.sweeps) +
                        ",\"energy\":" + number(value.energy) +
                        ",\"discarded_fraction\":" + number(value.discarded_fraction);
+            },
+            [&](const FiedlerOrderProgress& value) {
+                out += ",\"root_orders\":[";
+                for (std::size_t root = 0U; root < value.root_orders.size(); ++root) {
+                    if (root != 0U)
+                        out.push_back(',');
+                    append_values(out, value.root_orders[root]);
+                }
+                out.push_back(']');
+                append_array(out, "orbital_order", value.orbital_order);
+                out += ",\"wall_seconds\":" + number(value.wall_seconds);
             },
             [&](const auto&) {}},
         event);

@@ -123,9 +123,9 @@ with h5py.File("measurements.h5", "r") as f:
 
 | Output | Contents and publication |
 |---|---|
-| Console | `quiet`: final summary; `sweep` (default): one row per sweep; `site`: one row per bond update; `timing`: also per-update phase times. |
+| Console | `quiet`: final summary; `sweep` (default): one row per sweep; `site`: one row per bond update; `timing`: also per-update phase times. All but `quiet` show the Fiedler order when its pre-run ends, with several roots each root's as well. |
 | `output.result_yaml` | Resolved configuration, results and histories below. Atomically replaced after each complete sweep (`status: running`) and at run end. CLI default: `<INPUT>.result.yaml` beside the TOML. |
-| `output.progress_jsonl` | One progress event per line, with a `stage` field; flushed after each line. Exclusively created: an existing file, including a symbolic link, is rejected. |
+| `output.progress_jsonl` | One progress event per line, with a `stage` field; stage `fiedler_order` has the pre-run's `root_orders` and the `orbital_order` used. Flushed after each line. Exclusively created: an existing file, including a symbolic link, is rejected. |
 | `output.chkp` | Atomic HDF5 checkpoint after each complete sweep (a {ref}`refinement <refinement>`: after each group), replacing the previous one; `input.restart` continues from it. CLI default: `<INPUT>.chkp.h5` beside the TOML. The CLI replaces an existing file only when the run resumes from it or with `-f`/`--force`. |
 | `output.measure` | Atomic HDF5 file with enabled measurement groups, written after `converged` or `max_sweeps`. A {ref}`refinement <refinement>` also replaces it after each group, with the roots refined so far. |
 

@@ -81,6 +81,7 @@ enum class ProgressStage {
     state_avg_sweep_complete,     ///< One state-averaged sweep completes.
     extrapolation_begin,          ///< The extrapolation phase after convergence begins.
     extrapolation_point,          ///< One extrapolation point converged.
+    fiedler_order,                ///< The Fiedler pre-run chose the orbital order.
 };
 
 /** @brief Payload emitted after input preflight succeeds. */
@@ -333,6 +334,15 @@ struct ExtrapolationPointProgress {
     /// Largest discarded fraction of the point's final sweep.
     double discarded_fraction = 0.0;
 };
+/** @brief Emitted once the Fiedler pre-run has chosen the orbital order, before the run starts. */
+struct FiedlerOrderProgress {
+    /// Each pre-run root's own Fiedler order: zero-based FCIDUMP orbitals in site order.
+    std::vector<std::vector<std::size_t>> root_orders;
+    /// The run's order: that of the roots' weighted-average mutual information.
+    std::vector<std::size_t> orbital_order;
+    /// Wall time of the pre-run and the ordering, in seconds.
+    double wall_seconds = 0.0;
+};
 /**
  * @brief Live solver telemetry emitted synchronously while a run is in progress.
  *
@@ -346,7 +356,7 @@ using ProgressEvent = std::variant<
     RootAcceptedProgress, ProjectedMatvecProgress, FinalGramBeginProgress,
     FinalGramCompleteProgress, WarmupBeginProgress, WarmupCompleteProgress, StateAvgBeginProgress,
     StateAvgUpdateCompleteProgress, StateAvgGramCompleteProgress, StateAvgSweepCompleteProgress,
-    ExtrapolationBeginProgress, ExtrapolationPointProgress>;
+    ExtrapolationBeginProgress, ExtrapolationPointProgress, FiedlerOrderProgress>;
 
 /** @brief Optional metadata added when a ProgressEvent is serialized. */
 struct ProgressContext {

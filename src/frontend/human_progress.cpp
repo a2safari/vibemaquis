@@ -278,6 +278,24 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
             out_ << "Warm-up selected root " << completed->selected_root
                  << ", E = " << energy(completed->energy) << '\n';
     }
+    if (const auto* fiedler = std::get_if<vibemaquis::FiedlerOrderProgress>(&event)) {
+        if (config_.verbosity == Verbosity::quiet)
+            return;
+        out_ << "\nFiedler ordering pre-run: " << seconds(fiedler->wall_seconds) << " s\n";
+        const auto row = [&](std::string_view label, const std::vector<std::size_t>& order) {
+            out_ << "  " << aligned(label, 20, true) << dimensions(order) << '\n';
+        };
+        // One root's order is the run's.
+        if (fiedler->root_orders.size() > 1U) {
+            for (std::size_t index = 0U; index < fiedler->root_orders.size(); ++index)
+                row("Root " + std::to_string(index) + ":", fiedler->root_orders[index]);
+            row("Averaged:", fiedler->orbital_order);
+        } else {
+            row("Orbital Order:", fiedler->orbital_order);
+        }
+        check_output();
+        return;
+    }
     if (const auto* preflight = std::get_if<vibemaquis::PreflightCompleteProgress>(&event)) {
         if (config_.verbosity != Verbosity::quiet)
             out_ << '\n';
