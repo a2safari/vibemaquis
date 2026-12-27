@@ -54,10 +54,13 @@ public:
         const dmrg_detail::RefinedRootsCommit& refined_commit = {}) noexcept;
     [[nodiscard]] static WF load_wf(std::string_view path, std::optional<std::size_t> root);
     // The Fiedler order of the roots' mutual information, averaged with weights (equal when
-    // empty). Each root is measured on `execution`, as the run.
+    // empty). Each root is measured on `execution`, as the run. `root_orders` receives each
+    // root's own Fiedler order, `entropies` the averaged one-orbital entropies.
     [[nodiscard]] static std::vector<std::size_t>
     fiedler_order(const DMRGResult& result, std::span<const double> weights,
-                  const Execution& execution, std::vector<double>* entropies = nullptr);
+                  const Execution& execution,
+                  std::vector<std::vector<std::size_t>>* root_orders = nullptr,
+                  std::vector<double>* entropies = nullptr);
 };
 
 } // namespace vibemaquis::detail

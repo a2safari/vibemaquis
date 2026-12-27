@@ -390,10 +390,9 @@ double detail::DMRGFrontendAccess::rdm_energy(const DMRGOpts& opts, std::span<co
     return measurement_detail::rdm_energy(input->integrals, rdm1, rdm2);
 }
 
-std::vector<std::size_t> detail::DMRGFrontendAccess::fiedler_order(const DMRGResult& result,
-                                                                   std::span<const double> weights,
-                                                                   const Execution& execution,
-                                                                   std::vector<double>* entropies) {
+std::vector<std::size_t> detail::DMRGFrontendAccess::fiedler_order(
+    const DMRGResult& result, std::span<const double> weights, const Execution& execution,
+    std::vector<std::vector<std::size_t>>* root_orders, std::vector<double>* entropies) {
     const auto l = result.input.nsites;
     if (!weights.empty() && weights.size() != result.roots.size())
         throw std::runtime_error(
@@ -408,10 +407,16 @@ std::vector<std::size_t> detail::DMRGFrontendAccess::fiedler_order(const DMRGRes
     std::vector<double> mutual(l * l, 0.0);
     if (entropies != nullptr)
         entropies->assign(l, 0.0);
+    if (root_orders != nullptr)
+        root_orders->clear();
     for (std::size_t root = 0; root < result.roots.size(); ++root) {
         if (!result.roots[root].wf)
             throw std::runtime_error("a root has no wavefunction: root " + vm::base::text(root));
         const auto information = orb_q_info(*result.roots[root].wf, execution);
+        if (root_orders != nullptr) {
+            const auto order = information.fiedler_order();
+            root_orders->emplace_back(order.begin(), order.end());
+        }
         const auto mutual_tensor = information.mutual_info();
         const auto values = mutual_tensor.values();
         const double weight = (weights.empty() ? 1.0 : weights[root] / largest) / total;
@@ -448,10 +453,12 @@ DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
 // What the request leaves to the FCIDUMP and a pre-run: the spin (absent: |MS2|) and, for
 // fiedler_order with no orbital_order, the Fiedler order (a restart keeps its checkpoint's).
 // The FCIDUMP is parsed once, for the run too. A failed pre-run is returned: it is the run's
-// result. `ordering_seconds` is the time the order took.
+// result. `ordering_seconds` is the time the order took. A Fiedler order is reported to
+// `progress` as soon as it is known, with each root's own.
 std::optional<DMRGResult>
 resolve_opts(DMRGOpts& opts, double& ordering_seconds, const dmrg_detail::ParsedInput& input,
-             std::unique_ptr<dmrg_detail::CheckpointReader>& restart_reader) {
+             std::unique_ptr<dmrg_detail::CheckpointReader>& restart_reader,
+             const dmrg_detail::RootSetControl& progress) {
     const bool fiedler =
         opts.fiedler_order && opts.orbital_order.empty() && opts.init_method != InitMethod::chkp;
     const bool ci_deas = opts.init_method == InitMethod::ci_deas;
@@ -516,11 +523,14 @@ resolve_opts(DMRGOpts& opts, double& ordering_seconds, const dmrg_detail::Parsed
     // Each root's mutual information, averaged with the state-average weights (equal otherwise).
     if (fiedler) {
         std::vector<double> entropies;
+        std::vector<std::vector<std::size_t>> root_orders;
         opts.orbital_order = detail::DMRGFrontendAccess::fiedler_order(
-            result, pre.weights, opts.execution, ci_deas ? &entropies : nullptr);
+            result, pre.weights, opts.execution, &root_orders, ci_deas ? &entropies : nullptr);
         if (ci_deas)
             detail::DMRGFrontendAccess::set_ci_deas_pilot(opts, std::move(entropies), seconds());
         ordering_seconds = seconds();
+        progress.emit(
+            FiedlerOrderProgress{std::move(root_orders), opts.orbital_order, ordering_seconds});
     } else {
         const auto info = orb_q_info(*result.roots.front().wf, opts.execution);
         const auto entropy = info.s1();
@@ -578,9 +588,11 @@ DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
             double ordering_seconds = 0.0;
             std::unique_ptr<dmrg_detail::CheckpointReader> restart_reader;
             std::optional<DMRGResult> failed;
+            dmrg_detail::RootSetControl root_control(started, opts.progress_callback);
             {
                 dmrg_detail::OperationRegion region(OperationPhase::preparation);
-                failed = resolve_opts(opts, ordering_seconds, input_request.input, restart_reader);
+                failed = resolve_opts(opts, ordering_seconds, input_request.input, restart_reader,
+                                      root_control);
             }
             if (failed) {
                 failed->checkpoint_fallback_reason = std::move(output.checkpoint_fallback_reason);
@@ -592,7 +604,6 @@ DMRGResult run_impl(const DMRGOpts& given, DMRGResult output,
             dmrg_detail::initialize_result_session(runtime, phase_timing, result_commit,
                                                    result_configuration);
             runtime.refined_commit = refined_commit;
-            dmrg_detail::RootSetControl root_control(started, opts.progress_callback);
             auto prepared =
                 dmrg_detail::prepare_su2_dmrg(opts, std::move(input_request), output.input);
             auto prepared_start = prepared.take_checkpoint();

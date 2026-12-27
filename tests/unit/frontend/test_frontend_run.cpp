@@ -1212,14 +1212,22 @@ TEST_CASE("unified frontend reports the extrapolation in the console and the res
 TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
           "[frontend][run][fiedler]") {
     const TemporaryDirectory directory;
+    // A Hubbard chain 2-1-3-4-0 with unequal sites and bonds: no symmetry or degeneracy leaves an
+    // order to rounding.
+    const auto fcidump = directory.path() / "chain.fcidump";
+    std::ofstream(fcidump) << "&FCI NORB=5, NELEC=4, MS2=0, ORBSYM=1,1,1,1,1, ISYM=1 &END\n"
+                              "2.0 1 1 1 1\n4.9 2 2 2 2\n3.1 3 3 3 3\n4.4 4 4 4 4\n4.9 5 5 5 5\n"
+                              "-0.5 5 1 0 0\n-1.1 5 4 0 0\n-0.9 4 2 0 0\n-0.3 3 2 0 0\n"
+                              "-1.2 1 1 0 0\n-1.2 2 2 0 0\n-1.3 3 3 0 0\n-1.1 4 4 0 0\n"
+                              "-1.8 5 5 0 0\n0.0 0 0 0 0\n";
     vm::frontend::ConfigurationValues values;
-    values.fcidump = "../h4_square_r2.0.fcidump";
+    values.fcidump = fcidump.string();
     values.nroots = 3;
     values.excited_method = "state_avg";
-    values.weights = std::vector<double>{1.0, 2.0, 1.0};
-    values.max_bond_dims = std::vector<std::int64_t>{16};
+    values.weights = std::vector<double>{1.0, 4.0, 1.0};
+    values.max_bond_dims = std::vector<std::int64_t>{64};
     // A floor above the pre-run's cap, which the pre-run lowers to its cap.
-    values.min_bond_dims = std::vector<std::int64_t>{8};
+    values.min_bond_dims = std::vector<std::int64_t>{20};
     values.max_sweeps = 12;
     values.noise = std::vector<double>{1.0e-2, 1.0e-3, 1.0e-4, 1.0e-5};
     values.stability_check = false;
@@ -1227,7 +1235,7 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     values.davidson_tol = 1.0e-12;
     values.verbosity = "quiet";
     values.fiedler_order = true;
-    values.fiedler_bond_dim = 4;
+    values.fiedler_bond_dim = 16;
     const auto resolve = [&](const vm::frontend::ConfigurationValues& v) {
         return vm::frontend::resolve_configuration(data / "minimal_sequential.toml", v);
     };
@@ -1235,8 +1243,8 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     // The documented pre-run: input order, the first two noise amplitudes, no stability check,
     // stopped by its first round-trip check; then the weighted mutual information's Fiedler order.
     auto pre = resolve(values).opts;
-    pre.max_bond_dims = {4U};
-    pre.min_bond_dims = {4U};
+    pre.max_bond_dims = {16U};
+    pre.min_bond_dims = {16U};
     pre.noise.resize(2U);
     pre.stability_check = false;
     pre.energy_tol = std::numeric_limits<double>::max();
@@ -1246,14 +1254,20 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     REQUIRE(prerun.roots.front().sweeps.size() == 6U);
     const std::size_t l = prerun.input.nsites;
     std::vector<double> mutual(l * l, 0.0);
-    const std::array<double, 3> weights{0.25, 0.5, 0.25};
+    const std::array<double, 3> weights{1.0 / 6.0, 4.0 / 6.0, 1.0 / 6.0};
+    std::vector<std::vector<std::size_t>> root_orders;
     for (std::size_t root = 0; root < 3U; ++root) {
         const auto information = vibemaquis::orb_q_info(*prerun.roots[root].wf);
+        const auto root_order = information.fiedler_order();
+        root_orders.emplace_back(root_order.begin(), root_order.end());
         const auto values_mi = information.mutual_info().values();
         for (std::size_t i = 0; i < mutual.size(); ++i)
             mutual[i] += weights[root] * values_mi[i];
     }
     const auto expected = vibemaquis::measurement_detail::fiedler_order(mutual, l);
+    // The averaged order can be mistaken neither for the input order nor for a root's.
+    REQUIRE_FALSE(std::ranges::is_sorted(expected));
+    REQUIRE(std::ranges::find(root_orders, expected) == root_orders.end());
 
     auto shown = values;
     shown.verbosity = "sweep";
@@ -1262,7 +1276,11 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     config.opts.chkp.output = chkp;
     std::ostringstream human;
     std::string serialized;
-    const auto result = vm::frontend::execute_configuration(config, human, {}, &serialized);
+    std::vector<YAML::Node> events;
+    const auto result = vm::frontend::execute_configuration(
+        config, human,
+        [&](std::string_view event) { events.push_back(YAML::Load(std::string(event))); },
+        &serialized);
     REQUIRE(result.status == vibemaquis::Status::converged);
     // The run chooses the order and reports it.
     REQUIRE(result.input.orbital_order == expected);
@@ -1270,11 +1288,33 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     const auto record = YAML::Load(serialized);
     const auto system = record["configuration"]["system"];
     REQUIRE(system["orbital_order_source"].as<std::string>() == "fiedler");
-    REQUIRE(system["fiedler_bond_dim"].as<std::size_t>() == 4U);
+    REQUIRE(system["fiedler_bond_dim"].as<std::size_t>() == 16U);
     REQUIRE(system["orbital_order"].as<std::string>() == "fiedler");
     REQUIRE(record["input"]["orbital_order"].as<std::vector<std::size_t>>() == expected);
-    REQUIRE(human.str().find("Orbital Order: Fiedler, from a Bond Dim 4 pre-run") !=
+    REQUIRE(human.str().find("Orbital Order: Fiedler, from a Bond Dim 16 pre-run") !=
             std::string::npos);
+    // Each root's order and the averaged one are reported once, before the run's own sweeps.
+    REQUIRE_FALSE(events.empty());
+    REQUIRE(events.front()["stage"].as<std::string>() == "fiedler_order");
+    REQUIRE(events.front()["root_orders"].as<std::vector<std::vector<std::size_t>>>() ==
+            root_orders);
+    REQUIRE(events.front()["orbital_order"].as<std::vector<std::size_t>>() == expected);
+    REQUIRE(std::ranges::count_if(events, [](const YAML::Node& event) {
+                return event["stage"].as<std::string>() == "fiedler_order";
+            }) == 1);
+    const auto shown_order = [](std::string label, const std::vector<std::size_t>& order) {
+        label.resize(20U, ' ');
+        std::string line = "  " + label + "[";
+        for (std::size_t site = 0; site < order.size(); ++site)
+            line += (site == 0U ? "" : ", ") + std::to_string(order[site]);
+        return line + "]\n";
+    };
+    const auto text = human.str();
+    REQUIRE(text.find("\nFiedler ordering pre-run: ") < text.find("MPO Bond Dim: "));
+    REQUIRE(text.find(shown_order("Root 0:", root_orders[0]) +
+                      shown_order("Root 1:", root_orders[1]) +
+                      shown_order("Root 2:", root_orders[2]) + shown_order("Averaged:", expected)) <
+            text.find("MPO Bond Dim: "));
 
     // The same run with the order given explicitly.
     auto explicit_values = values;
@@ -1301,13 +1341,47 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     explicit_config.opts.chkp.output = stored;
     REQUIRE(vm::frontend::execute_configuration(explicit_config, ignored).status ==
             vibemaquis::Status::converged);
-    auto restart = resolve(values);
+    auto restart = resolve(shown);
     restart.opts.chkp.restart = stored;
-    const auto restarted = vm::frontend::execute_configuration(restart, ignored);
+    std::ostringstream restart_output;
+    bool reported = false;
+    const auto restarted =
+        vm::frontend::execute_configuration(restart, restart_output, [&](std::string_view event) {
+            reported |=
+                YAML::Load(std::string(event))["stage"].as<std::string>() == "fiedler_order";
+        });
     REQUIRE(restarted.status == vibemaquis::Status::converged);
     REQUIRE(restarted.restart == vibemaquis::RestartKind::continued);
     REQUIRE(restarted.input.orbital_order == explicit_config.opts.orbital_order);
     REQUIRE(restarted.input.orbital_order != expected);
+    // It has no pre-run, so it reports none.
+    REQUIRE_FALSE(reported);
+    REQUIRE(restart_output.str().find("Fiedler ordering pre-run") == std::string::npos);
+}
+
+TEST_CASE("human progress shows one root's Fiedler order once and none when quiet",
+          "[frontend][run][human-progress][fiedler]") {
+    auto config = tiny_configuration();
+    const auto shown = [&](const vibemaquis::FiedlerOrderProgress& event) {
+        std::ostringstream output;
+        vm::frontend::HumanProgress(config, output).consume(event);
+        return output.str();
+    };
+    const vibemaquis::FiedlerOrderProgress one{
+        .root_orders = {{1U, 0U, 2U}}, .orbital_order = {1U, 0U, 2U}, .wall_seconds = 0.5};
+    const vibemaquis::FiedlerOrderProgress two{.root_orders = {{1U, 0U, 2U}, {2U, 0U, 1U}},
+                                               .orbital_order = {0U, 2U, 1U},
+                                               .wall_seconds = 0.5};
+    config.verbosity = vm::frontend::Verbosity::sweep;
+    REQUIRE(shown(one) == "\nFiedler ordering pre-run: 0.500 s\n"
+                          "  Orbital Order:      [1, 0, 2]\n");
+    REQUIRE(shown(two) == "\nFiedler ordering pre-run: 0.500 s\n"
+                          "  Root 0:             [1, 0, 2]\n"
+                          "  Root 1:             [2, 0, 1]\n"
+                          "  Averaged:           [0, 2, 1]\n");
+    config.verbosity = vm::frontend::Verbosity::quiet;
+    REQUIRE(shown(one).empty());
+    REQUIRE(shown(two).empty());
 }
 
 TEST_CASE("explicit transition selectors retain independent pair orders and shared packed G3",

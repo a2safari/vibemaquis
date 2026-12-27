@@ -229,7 +229,15 @@ TEST_CASE("vibemaquis progress variant is closed and typed", "[vibemaquis][progr
     REQUIRE(api::progress_event_to_json(point) ==
             "{\"stage\":\"extrapolation_point\",\"bond_dimension\":8,\"sweeps\":4,"
             "\"energy\":-1.500000,\"discarded_fraction\":0.250000}");
-    STATIC_REQUIRE(std::variant_size_v<api::ProgressEvent> == 22U);
+    const api::ProgressEvent fiedler =
+        api::FiedlerOrderProgress{.root_orders = {{0U, 1U, 2U}, {2U, 0U, 1U}},
+                                  .orbital_order = {1U, 0U, 2U},
+                                  .wall_seconds = 0.5};
+    REQUIRE(api::progress_stage(fiedler) == api::ProgressStage::fiedler_order);
+    REQUIRE(api::progress_event_to_json(fiedler) ==
+            "{\"stage\":\"fiedler_order\",\"root_orders\":[[0,1,2],[2,0,1]],"
+            "\"orbital_order\":[1,0,2],\"wall_seconds\":0.500000}");
+    STATIC_REQUIRE(std::variant_size_v<api::ProgressEvent> == 23U);
 }
 
 TEST_CASE("warm-up progress identifies both phases and the selected endpoint root",

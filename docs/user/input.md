@@ -92,8 +92,10 @@ FCIDUMP's orbital 1). Irreps keep FCIDUMP's labels 1–8.
 order, the same target, the capped pre-run bond dimension and the first two `dmrg.sweeps.noise`
 weights, with no stability check. It stops at its first legal round-trip check, in four or six
 directional sweeps depending on the last positive retained noise entry. The Fiedler vector
-of the roots' weighted-average mutual information orders the chain; the resolved
-order is reported.
+of the roots' weighted-average mutual information orders the chain. As soon as the pre-run is
+done, the console shows the order the run uses and, with several roots, each root's own Fiedler
+order (nothing with `output.verbosity = "quiet"`); the final summary repeats the order used. An
+order and its reverse are the same chain.
 
 ### `[dmrg]`
 

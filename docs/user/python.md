@@ -163,7 +163,7 @@ next to PySCF's own log:
 |---|---|
 | below 3 | nothing |
 | 3 (NOTE) | a table with one row per solve: kind (`full` or `micro`), energy, sweeps run, final bond dimension (retained/requested) and wall time |
-| 4 (INFO) | the solver's settings and the sweep table of every solve as well |
+| 4 (INFO) | the solver's settings, the Fiedler orders of a pre-run and the sweep table of every solve as well |
 | 5 (DEBUG) | every bond update as well |
 | 6 and above | the per-update phase timings as well |
 
