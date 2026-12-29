@@ -94,7 +94,8 @@ the capped pre-run bond dimension and the first two `dmrg.sweeps.noise` weights,
 check. It stops at its first legal round-trip check, in four or six directional sweeps depending on
 the last positive retained noise entry. The Fiedler vector of the roots' weighted-average mutual
 information orders the chain. As soon as the pre-run is done, the console shows the exchange order it
-used, the order the run uses and, with several roots, each root's own Fiedler order. The final
+used and the mutual-information order, which the run uses. With several roots it shows each root's
+order and that of their average (`Averaged`), which the run uses. The final
 summary shows the run's order only when the console has not: with `output.verbosity = "quiet"`, or
 when it is a checkpoint's.
 
