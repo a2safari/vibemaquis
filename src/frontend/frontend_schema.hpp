@@ -163,8 +163,9 @@ inline constexpr std::array<Descriptor, nfields> descriptors{
                "A 0-based permutation of all orbitals (default: input order), or `\"fiedler\"`: a "
                "resume or checkpoint initialization keeps its "
                "checkpoint's order; otherwise a short pre-run of the same target at "
-               "`system.fiedler_bond_dim` in input order (the first two `dmrg.sweeps.noise` "
-               "weights, no stability check, until its first legal round-trip check, at most 8 "
+               "`system.fiedler_bond_dim` in the Fiedler order of the exchange integrals (the "
+               "first two `dmrg.sweeps.noise` weights, no stability check, until its first legal "
+               "round-trip check, at most 8 "
                "sweeps) measures each "
                "root's mutual information, and the Fiedler vector of their weighted average "
                "orders the chain. The resolved order is reported."},

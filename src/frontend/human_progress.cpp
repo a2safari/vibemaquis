@@ -293,6 +293,7 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
         } else {
             row("Orbital Order:", fiedler->orbital_order);
         }
+        fiedler_order_printed_ = true;
         check_output();
         return;
     }
@@ -524,7 +525,8 @@ void HumanProgress::finish(const vibemaquis::DMRGResult& result, const MemoryMet
         out_ << '\n';
     out_ << "Result: " << vibemaquis::to_string(result.status) << " ("
          << (vibemaquis::succeeded(result.status) ? "✓" : "✗") << ")\n";
-    if (config_.orbital_order_source == "fiedler" && !result.input.orbital_order.empty())
+    if (config_.orbital_order_source == "fiedler" && !fiedler_order_printed_ &&
+        !result.input.orbital_order.empty())
         out_ << "  " << aligned("Orbital Order:", 20, true)
              << dimensions(result.input.orbital_order) << '\n';
     if (result.restart)

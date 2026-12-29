@@ -1,5 +1,6 @@
 #include "base/text.hpp"
 #include "dmrg/api/operation_timing.hpp"
+#include "dmrg/hamiltonian/integrals.hpp"
 #include "dmrg/measurement/orb_q_info_table.inc"
 #include "dmrg/measurement/rdm_measurement.hpp"
 #include "dmrg/measurement/rdm_sweep.hpp"
@@ -158,7 +159,7 @@ std::string_view to_string(OrbQInfoConvention value) noexcept {
     }
     return "unknown";
 }
-std::vector<std::size_t> measurement_detail::fiedler_order(std::span<const double> mutual_info,
+std::vector<std::size_t> measurement_detail::fiedler_order(std::span<const double> weights,
                                                            std::size_t l) {
     std::vector<std::size_t> order(l);
     std::iota(order.begin(), order.end(), std::size_t{0});
@@ -169,7 +170,7 @@ std::vector<std::size_t> measurement_detail::fiedler_order(std::span<const doubl
         for (std::size_t j = 0; j < l; ++j) {
             if (i == j)
                 continue;
-            const double weight = mutual_info[i * l + j];
+            const double weight = weights[i * l + j];
             laplacian[i * l + j] = -weight;
             laplacian[i * l + i] += weight;
         }
@@ -218,6 +219,30 @@ std::vector<std::size_t> measurement_detail::fiedler_order(std::span<const doubl
         return std::pair{sign * fiedler[a], a} < std::pair{sign * fiedler[b], b};
     });
     return order;
+}
+std::vector<std::size_t> measurement_detail::exchange_fiedler_order(const FcidumpData& integrals) {
+    constexpr double hopping_scale = 1.0e-7; // numeric-literal: tie-break weight
+    const auto l = integrals.norb;
+    std::vector<double> weights(l * l, 0.0);
+    for (std::size_t i = 0; i < l; ++i)
+        for (std::size_t j = 0; j < l; ++j)
+            if (i != j)
+                weights[i * l + j] = std::abs(integrals.two_body(i, j, i, j)) +
+                                     hopping_scale * std::abs(integrals.one_body(i, j));
+    auto order = fiedler_order(weights, l);
+    put_low_orbitals_first(order, integrals);
+    return order;
+}
+void measurement_detail::put_low_orbitals_first(std::vector<std::size_t>& order,
+                                                const FcidumpData& integrals) {
+    // Moment of the orbital energies h_ii about the chain's center: negative with low ones last.
+    const double center = 0.5 * static_cast<double>(order.size() - 1U); // numeric-literal: midpoint
+    double moment = 0.0;
+    for (std::size_t site = 0; site < order.size(); ++site)
+        moment +=
+            (static_cast<double>(site) - center) * integrals.one_body(order[site], order[site]);
+    if (moment < 0.0)
+        std::reverse(order.begin(), order.end());
 }
 
 namespace {

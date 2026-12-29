@@ -1809,15 +1809,26 @@ TEST_CASE("integer occupations start state-averaged roots with the default bias"
         request.fiedler_order = fiedler;
         request.fiedler_bond_dim = fiedler ? std::optional<std::size_t>{16U} : std::nullopt;
         request.init_occ_bias = vibemaquis::DMRGOpts{}.init_occ_bias;
-        const auto result = vibemaquis::run(request);
-        INFO(result.message);
-        REQUIRE(result.status == vibemaquis::Status::converged);
-        REQUIRE(result.roots.size() == 3U);
-        for (std::size_t root = 0; root < 3U; ++root)
-            REQUIRE_THAT(*result.roots[root].energy,
-                         WithinAbs(*reference.roots[root].energy, 1e-8));
+        const auto reaches_reference = [&](const vibemaquis::DMRGResult& result) {
+            INFO(result.message);
+            REQUIRE(result.status == vibemaquis::Status::converged);
+            REQUIRE(result.roots.size() == 3U);
+            for (std::size_t root = 0; root < 3U; ++root)
+                REQUIRE_THAT(*result.roots[root].energy,
+                             WithinAbs(*reference.roots[root].energy, 1e-8));
+        };
+        reaches_reference(vibemaquis::run(request));
         request.init_occ_bias = 0.0;
         const auto narrow = vibemaquis::run(request);
+        if (fiedler) {
+            // The pre-run starts in the exchange order, where the first bonds are wide enough for
+            // the guesses but hold too few independent ones.
+            REQUIRE(narrow.status == vibemaquis::Status::local_nonconvergence);
+            REQUIRE_THAT(narrow.message,
+                         Catch::Matchers::StartsWith("Fiedler ordering pre-run: Davidson initial "
+                                                     "block collapsed"));
+            continue;
+        }
         REQUIRE(narrow.status == vibemaquis::Status::runtime_failed);
         REQUIRE(narrow.message.find("fewer than the 3 roots solved together") != std::string::npos);
         REQUIRE(narrow.message.find("dmrg.init.occ_bias > 0") != std::string::npos);

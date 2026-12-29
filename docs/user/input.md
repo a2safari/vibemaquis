@@ -88,14 +88,18 @@ FCIDUMP's orbital 1). Irreps keep FCIDUMP's labels 1–8.
 | `system.orbital_order` | `"fiedler"` or integer array; identity `[0,...,NORB-1]` | 0-based permutation of all spatial orbitals, or `"fiedler"` below. |
 | `system.fiedler_bond_dim` | integer; `512` | Requested pre-run bond dimension, positive `size_t`, with Fiedler ordering or CI-DEAS. Capped at the largest `dmrg.bond_dims.max` entry. |
 
-`"fiedler"` keeps the checkpoint's order on resume or checkpoint initialization. Otherwise, a pre-run uses input
-order, the same target, the capped pre-run bond dimension and the first two `dmrg.sweeps.noise`
-weights, with no stability check. It stops at its first legal round-trip check, in four or six
-directional sweeps depending on the last positive retained noise entry. The Fiedler vector
-of the roots' weighted-average mutual information orders the chain. As soon as the pre-run is
-done, the console shows the order the run uses and, with several roots, each root's own Fiedler
-order (nothing with `output.verbosity = "quiet"`); the final summary repeats the order used. An
-order and its reverse are the same chain.
+`"fiedler"` keeps the checkpoint's order on resume or checkpoint initialization. Otherwise, a pre-run
+with the orbitals in the Fiedler order of the exchange integrals $|(ij|ij)|$ uses the same target,
+the capped pre-run bond dimension and the first two `dmrg.sweeps.noise` weights, with no stability
+check. It stops at its first legal round-trip check, in four or six directional sweeps depending on
+the last positive retained noise entry. The Fiedler vector of the roots' weighted-average mutual
+information orders the chain. As soon as the pre-run is done, the console shows the order the run
+uses and, with several roots, each root's own Fiedler order. The final summary shows the order only
+when the console has not: with `output.verbosity = "quiet"`, or when it is a checkpoint's.
+
+An order and its reverse are the same chain, but not the same first sweep. Both the pre-run and the
+run put the orbitals with low one-electron energies $h_{ii}$ first. At a low bond dimension
+`dmrg.sweeps.noise` also helps the pre-run and the run out of local minima.
 
 ### `[dmrg]`
 

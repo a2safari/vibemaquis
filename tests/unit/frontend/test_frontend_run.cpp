@@ -15,6 +15,7 @@
 #include "frontend/output.hpp"
 #include "frontend/run.hpp"
 #include "frontend/toml_input.hpp"
+#include "io/fcidump.hpp"
 #include "io/result_record.hpp"
 #include "vibemaquis/dmrg.hpp"
 #include "vibemaquis/progress.hpp"
@@ -1240,9 +1241,15 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
         return vm::frontend::resolve_configuration(data / "minimal_sequential.toml", v);
     };
 
-    // The documented pre-run: input order, the first two noise amplitudes, no stability check,
-    // stopped by its first round-trip check; then the weighted mutual information's Fiedler order.
+    // The documented pre-run: the exchange integrals' Fiedler order (here, without exchange, the
+    // hopping's: the chain), the first two noise amplitudes, no stability check, stopped by its
+    // first round-trip check; then the weighted mutual information's Fiedler order.
     auto pre = resolve(values).opts;
+    pre.fiedler_order = false;
+    pre.fiedler_bond_dim.reset();
+    const auto integrals = vibemaquis::dmrg_detail::parse_fcidump_file(fcidump).integrals;
+    pre.orbital_order = vibemaquis::measurement_detail::exchange_fiedler_order(integrals);
+    REQUIRE(pre.orbital_order == std::vector<std::size_t>{0U, 4U, 3U, 1U, 2U});
     pre.max_bond_dims = {16U};
     pre.min_bond_dims = {16U};
     pre.noise.resize(2U);
@@ -1260,11 +1267,13 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
         const auto information = vibemaquis::orb_q_info(*prerun.roots[root].wf);
         const auto root_order = information.fiedler_order();
         root_orders.emplace_back(root_order.begin(), root_order.end());
+        vibemaquis::measurement_detail::put_low_orbitals_first(root_orders.back(), integrals);
         const auto values_mi = information.mutual_info().values();
         for (std::size_t i = 0; i < mutual.size(); ++i)
             mutual[i] += weights[root] * values_mi[i];
     }
-    const auto expected = vibemaquis::measurement_detail::fiedler_order(mutual, l);
+    auto expected = vibemaquis::measurement_detail::fiedler_order(mutual, l);
+    vibemaquis::measurement_detail::put_low_orbitals_first(expected, integrals);
     // The averaged order can be mistaken neither for the input order nor for a root's.
     REQUIRE_FALSE(std::ranges::is_sorted(expected));
     REQUIRE(std::ranges::find(root_orders, expected) == root_orders.end());
@@ -1311,6 +1320,8 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     };
     const auto text = human.str();
     REQUIRE(text.find("\nFiedler ordering pre-run: ") < text.find("MPO Bond Dim: "));
+    // The summary does not print the order again.
+    REQUIRE(text.find("Orbital Order: ", text.find("\nResult: ")) == std::string::npos);
     REQUIRE(text.find(shown_order("Root 0:", root_orders[0]) +
                       shown_order("Root 1:", root_orders[1]) +
                       shown_order("Root 2:", root_orders[2]) + shown_order("Averaged:", expected)) <
@@ -1357,6 +1368,14 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     // It has no pre-run, so it reports none.
     REQUIRE_FALSE(reported);
     REQUIRE(restart_output.str().find("Fiedler ordering pre-run") == std::string::npos);
+    // The summary is then the only place that shows the order; so it is for a quiet run.
+    const auto summary_order = "\n" + shown_order("Orbital Order:", restarted.input.orbital_order);
+    REQUIRE(restart_output.str().find(summary_order) != std::string::npos);
+    auto quiet_config = resolve(values);
+    std::ostringstream quiet;
+    REQUIRE(vm::frontend::execute_configuration(quiet_config, quiet).status ==
+            vibemaquis::Status::converged);
+    REQUIRE(quiet.str().find("\n" + shown_order("Orbital Order:", expected)) != std::string::npos);
 }
 
 TEST_CASE("human progress shows one root's Fiedler order once and none when quiet",

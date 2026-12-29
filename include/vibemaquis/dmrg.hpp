@@ -206,9 +206,10 @@ struct DMRGOpts {
     /// Zero-based permutation of all input orbitals; empty keeps input order.
     std::vector<std::size_t> orbital_order;
     /// With orbital_order empty: order the orbitals by the Fiedler vector of the roots' mutual
-    /// information from a pre-run at fiedler_bond_dim (the same target, the first two noise
-    /// amplitudes, no stability check, until its first round-trip check). A restart keeps its
-    /// checkpoint's order. The order used is in DMRGResult::input.orbital_order.
+    /// information from a pre-run at fiedler_bond_dim (in the Fiedler order of the exchange
+    /// integrals; the same target, the first two noise amplitudes, no stability check, until its
+    /// first round-trip check). A restart keeps its checkpoint's order. The order used is in
+    /// DMRGResult::input.orbital_order.
     bool fiedler_order = false;
     /// Bond dimension of the Fiedler or CI-DEAS pre-run (default 512), capped at the largest
     /// max_bond_dims entry. Without fiedler_order, CI-DEAS keeps orbital_order (or input order).

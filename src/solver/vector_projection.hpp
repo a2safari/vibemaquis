@@ -24,6 +24,11 @@ namespace vibemaquis::solver {
 
 inline constexpr double constraint_absolute_tolerance =
     64.0 * std::numeric_limits<double>::epsilon();
+// A constraint of at most this norm is left out. A unit vector overlaps it by no more than its
+// norm, below the 1e-8 a sequential root may overlap a lower one. Such a projection of a lower root
+// is mostly rounding (exactly zero for another symmetry): normalized, it would forbid a random
+// direction and move the root off its eigenstate.
+inline constexpr double constraint_norm_tolerance = 1.0e-9;
 
 [[nodiscard]] constexpr bool constraint_singular_value_retained(double singular_value,
                                                                 double rank_tolerance) noexcept {
@@ -297,7 +302,7 @@ private:
                                          vm::base::text(constraints.size()) + ", norm " +
                                          vm::base::text(norm));
             diagnostics_.raw_norms.push_back(norm);
-            if (norm <= constraint_absolute_tolerance) {
+            if (norm <= constraint_norm_tolerance) {
                 diagnostics_.absolute_zero_indices.push_back(column);
                 continue;
             }

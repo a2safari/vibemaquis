@@ -336,7 +336,8 @@ struct ExtrapolationPointProgress {
 };
 /** @brief Emitted once the Fiedler pre-run has chosen the orbital order, before the run starts. */
 struct FiedlerOrderProgress {
-    /// Each pre-run root's own Fiedler order: zero-based FCIDUMP orbitals in site order.
+    /// Each pre-run root's own Fiedler order: zero-based FCIDUMP orbitals in site order, like
+    /// orbital_order with the low one-electron energies first.
     std::vector<std::vector<std::size_t>> root_orders;
     /// The run's order: that of the roots' weighted-average mutual information.
     std::vector<std::size_t> orbital_order;
