@@ -535,8 +535,8 @@ resolve_opts(DMRGOpts& opts, double& ordering_seconds, const dmrg_detail::Parsed
         if (ci_deas)
             detail::DMRGFrontendAccess::set_ci_deas_pilot(opts, std::move(entropies), seconds());
         ordering_seconds = seconds();
-        progress.emit(
-            FiedlerOrderProgress{std::move(root_orders), opts.orbital_order, ordering_seconds});
+        progress.emit(FiedlerOrderProgress{std::move(root_orders), opts.orbital_order,
+                                           ordering_seconds, pre.orbital_order});
     } else {
         const auto info = orb_q_info(*result.roots.front().wf, opts.execution);
         const auto entropy = info.s1();

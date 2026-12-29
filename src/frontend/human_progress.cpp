@@ -285,6 +285,7 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
         const auto row = [&](std::string_view label, const std::vector<std::size_t>& order) {
             out_ << "  " << aligned(label, 20, true) << dimensions(order) << '\n';
         };
+        row("Exchange Order:", fiedler->exchange_order);
         // One root's order is the run's.
         if (fiedler->root_orders.size() > 1U) {
             for (std::size_t index = 0U; index < fiedler->root_orders.size(); ++index)

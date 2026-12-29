@@ -1308,6 +1308,7 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     REQUIRE(events.front()["root_orders"].as<std::vector<std::vector<std::size_t>>>() ==
             root_orders);
     REQUIRE(events.front()["orbital_order"].as<std::vector<std::size_t>>() == expected);
+    REQUIRE(events.front()["exchange_order"].as<std::vector<std::size_t>>() == pre.orbital_order);
     REQUIRE(std::ranges::count_if(events, [](const YAML::Node& event) {
                 return event["stage"].as<std::string>() == "fiedler_order";
             }) == 1);
@@ -1322,7 +1323,8 @@ TEST_CASE("unified frontend orders orbitals by the Fiedler vector of a pre-run",
     REQUIRE(text.find("\nFiedler ordering pre-run: ") < text.find("MPO Bond Dim: "));
     // The summary does not print the order again.
     REQUIRE(text.find("Orbital Order: ", text.find("\nResult: ")) == std::string::npos);
-    REQUIRE(text.find(shown_order("Root 0:", root_orders[0]) +
+    REQUIRE(text.find(shown_order("Exchange Order:", pre.orbital_order) +
+                      shown_order("Root 0:", root_orders[0]) +
                       shown_order("Root 1:", root_orders[1]) +
                       shown_order("Root 2:", root_orders[2]) + shown_order("Averaged:", expected)) <
             text.find("MPO Bond Dim: "));
@@ -1386,15 +1388,20 @@ TEST_CASE("human progress shows one root's Fiedler order once and none when quie
         vm::frontend::HumanProgress(config, output).consume(event);
         return output.str();
     };
-    const vibemaquis::FiedlerOrderProgress one{
-        .root_orders = {{1U, 0U, 2U}}, .orbital_order = {1U, 0U, 2U}, .wall_seconds = 0.5};
+    const vibemaquis::FiedlerOrderProgress one{.root_orders = {{1U, 0U, 2U}},
+                                               .orbital_order = {1U, 0U, 2U},
+                                               .wall_seconds = 0.5,
+                                               .exchange_order = {1U, 2U, 0U}};
     const vibemaquis::FiedlerOrderProgress two{.root_orders = {{1U, 0U, 2U}, {2U, 0U, 1U}},
                                                .orbital_order = {0U, 2U, 1U},
-                                               .wall_seconds = 0.5};
+                                               .wall_seconds = 0.5,
+                                               .exchange_order = {1U, 2U, 0U}};
     config.verbosity = vm::frontend::Verbosity::sweep;
     REQUIRE(shown(one) == "\nFiedler ordering pre-run: 0.500 s\n"
+                          "  Exchange Order:     [1, 2, 0]\n"
                           "  Orbital Order:      [1, 0, 2]\n");
     REQUIRE(shown(two) == "\nFiedler ordering pre-run: 0.500 s\n"
+                          "  Exchange Order:     [1, 2, 0]\n"
                           "  Root 0:             [1, 0, 2]\n"
                           "  Root 1:             [2, 0, 1]\n"
                           "  Averaged:           [0, 2, 1]\n");

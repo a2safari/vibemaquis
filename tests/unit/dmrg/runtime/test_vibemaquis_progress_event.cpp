@@ -232,11 +232,12 @@ TEST_CASE("vibemaquis progress variant is closed and typed", "[vibemaquis][progr
     const api::ProgressEvent fiedler =
         api::FiedlerOrderProgress{.root_orders = {{0U, 1U, 2U}, {2U, 0U, 1U}},
                                   .orbital_order = {1U, 0U, 2U},
-                                  .wall_seconds = 0.5};
+                                  .wall_seconds = 0.5,
+                                  .exchange_order = {1U, 2U, 0U}};
     REQUIRE(api::progress_stage(fiedler) == api::ProgressStage::fiedler_order);
     REQUIRE(api::progress_event_to_json(fiedler) ==
             "{\"stage\":\"fiedler_order\",\"root_orders\":[[0,1,2],[2,0,1]],"
-            "\"orbital_order\":[1,0,2],\"wall_seconds\":0.500000}");
+            "\"orbital_order\":[1,0,2],\"exchange_order\":[1,2,0],\"wall_seconds\":0.500000}");
     STATIC_REQUIRE(std::variant_size_v<api::ProgressEvent> == 23U);
 }
 
