@@ -93,9 +93,10 @@ with the orbitals in the Fiedler order of the exchange integrals $|(ij|ij)|$ use
 the capped pre-run bond dimension and the first two `dmrg.sweeps.noise` weights, with no stability
 check. It stops at its first legal round-trip check, in four or six directional sweeps depending on
 the last positive retained noise entry. The Fiedler vector of the roots' weighted-average mutual
-information orders the chain. As soon as the pre-run is done, the console shows the order the run
-uses and, with several roots, each root's own Fiedler order. The final summary shows the order only
-when the console has not: with `output.verbosity = "quiet"`, or when it is a checkpoint's.
+information orders the chain. As soon as the pre-run is done, the console shows the exchange order it
+used, the order the run uses and, with several roots, each root's own Fiedler order. The final
+summary shows the run's order only when the console has not: with `output.verbosity = "quiet"`, or
+when it is a checkpoint's.
 
 An order and its reverse are the same chain, but not the same first sweep. Both the pre-run and the
 run put the orbitals with low one-electron energies $h_{ii}$ first. At a low bond dimension

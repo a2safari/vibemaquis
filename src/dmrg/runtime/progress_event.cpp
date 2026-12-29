@@ -388,6 +388,7 @@ std::string progress_event_to_json(const ProgressEvent& event,
                 }
                 out.push_back(']');
                 append_array(out, "orbital_order", value.orbital_order);
+                append_array(out, "exchange_order", value.exchange_order);
                 out += ",\"wall_seconds\":" + number(value.wall_seconds);
             },
             [&](const auto&) {}},

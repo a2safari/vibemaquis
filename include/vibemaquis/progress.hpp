@@ -343,6 +343,8 @@ struct FiedlerOrderProgress {
     std::vector<std::size_t> orbital_order;
     /// Wall time of the pre-run and the ordering, in seconds.
     double wall_seconds = 0.0;
+    /// The pre-run's own order: the Fiedler order of the exchange integrals.
+    std::vector<std::size_t> exchange_order;
 };
 /**
  * @brief Live solver telemetry emitted synchronously while a run is in progress.
