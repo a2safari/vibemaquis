@@ -1957,6 +1957,47 @@ TEST_CASE("CI-DEAS pilot and warm-up are deterministic and limited to the first 
     REQUIRE(*ordered_repeat.roots[0].energy == *ordered.roots[0].energy);
 }
 
+TEST_CASE("CI-DEAS with an explicit order equals the permuted FCIDUMP in input order",
+          "[vibemaquis][ci-deas]") {
+    // The same chain twice, so the pilot's entropies must activate the same orbitals.
+    const std::vector<std::size_t> order{2U, 0U, 5U, 1U, 4U, 3U};
+    const std::filesystem::path c2 =
+        std::filesystem::path(VM_TEST_SOURCE_DIR) / "tests/data/c2-ccpvdz-cas66.fcidump";
+    DMRGOpts given{FcidumpPath{c2}, Su2Sector{0}};
+    given.init_method = InitMethod::ci_deas;
+    given.fiedler_bond_dim = 32U;
+    given.max_bond_dims = {8U};
+    given.max_sweeps = 1U;
+    given.execution.cpu_threads = 1U;
+    auto permuted = given;
+    given.orbital_order = order;
+    auto parsed = dmrg_detail::parse_fcidump_file(c2);
+    parsed.integrals = dmrg_detail::permute_integrals(std::move(parsed.integrals), order);
+    detail::DMRGFrontendAccess::attach_fcidump_input(permuted, std::move(parsed));
+
+    dmrg_detail::ScalarPhaseTiming given_timing, permuted_timing;
+    const auto given_result = detail::DMRGFrontendAccess::run(given, &given_timing);
+    const auto permuted_result = detail::DMRGFrontendAccess::run(permuted, &permuted_timing);
+    INFO(given_result.message << "; " << permuted_result.message);
+    REQUIRE(published(given_result.status));
+    REQUIRE(published(permuted_result.status));
+    REQUIRE(given_timing.updates.size() == order.size() - 1U);
+    REQUIRE(permuted_timing.updates.size() == given_timing.updates.size());
+    bool partial = false; // an environment that depends on the priority
+    for (std::size_t i = 0U; i < given_timing.updates.size(); ++i) {
+        INFO("bond " << i);
+        const auto& lhs = *given_timing.updates[i].ci_deas;
+        const auto& rhs = *permuted_timing.updates[i].ci_deas;
+        REQUIRE(lhs.activated_orbitals == rhs.activated_orbitals); // chain sites
+        partial |= !lhs.activated_orbitals.empty() &&
+                   lhs.activated_orbitals.size() + 2U + i < order.size();
+        REQUIRE(lhs.environment_size == rhs.environment_size);
+        REQUIRE_THAT(given_result.roots[0].updates[i].energy,
+                     WithinAbs(permuted_result.roots[0].updates[i].energy, 1e-9));
+    }
+    REQUIRE(partial);
+}
+
 TEST_CASE("CI-DEAS rejects unsupported configuration before its pilot", "[vibemaquis][ci-deas]") {
     auto [opts, source] = cas22_request();
     opts.source = source;
