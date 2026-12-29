@@ -539,11 +539,10 @@ resolve_opts(DMRGOpts& opts, double& ordering_seconds, const dmrg_detail::Parsed
                                            ordering_seconds, pre.orbital_order});
     } else {
         const auto info = orb_q_info(*result.roots.front().wf, opts.execution);
-        const auto entropy = info.s1();
-        std::vector<double> entropies(entropy.values().size());
-        for (std::size_t i = 0U; i < entropies.size(); ++i)
-            entropies[opts.orbital_order.empty() ? i : opts.orbital_order[i]] = entropy.values()[i];
-        detail::DMRGFrontendAccess::set_ci_deas_pilot(opts, std::move(entropies), seconds());
+        const auto entropy = info.s1(); // over FCIDUMP orbitals, whatever the pilot's order
+        const auto values = entropy.values();
+        detail::DMRGFrontendAccess::set_ci_deas_pilot(
+            opts, std::vector<double>(values.begin(), values.end()), seconds());
     }
     return std::nullopt;
 }

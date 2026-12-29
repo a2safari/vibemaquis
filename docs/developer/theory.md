@@ -1191,8 +1191,8 @@ Code: `src/dmrg/run/noise_schedule.hpp` `noise_sweeps`, `converging_sweeps_after
 The pilot uses the Fiedler pre-run policy (same target, seed, backend, first two noise
 entries, no stability or extrapolation, first round-trip check, and
 `min(system.fiedler_bond_dim, max(bond_dims.max))` multiplets). With Fiedler ordering,
-its single-orbital entropies are retained in input order alongside the mutual-information
-permutation; otherwise the same pilot measures `orb_q_info` in the requested chain order.
+the pre-run is the pilot; otherwise the pilot runs in the requested chain order. Its
+single-orbital entropies always refer to the original orbitals, as `orb_q_info` returns them.
 Descending entropy, with original orbital index as tie-breaker, supplies the activation
 priority separately from chain order.
 
