@@ -490,6 +490,9 @@ resolve_opts(DMRGOpts& opts, double& ordering_seconds, const dmrg_detail::Parsed
     if (!detail::DMRGFrontendAccess::prepared_input(pre))
         detail::DMRGFrontendAccess::attach_fcidump_input(
             pre, dmrg_detail::load_dmrg_input(opts, &input));
+    // A low bond dimension is sensitive to the order: start from that of the exchange integrals.
+    if (fiedler)
+        pre.orbital_order = measurement_detail::exchange_fiedler_order(input.integrals);
     pre.fiedler_order = false;
     pre.fiedler_bond_dim.reset();
     if (ci_deas) {
@@ -526,6 +529,9 @@ resolve_opts(DMRGOpts& opts, double& ordering_seconds, const dmrg_detail::Parsed
         std::vector<std::vector<std::size_t>> root_orders;
         opts.orbital_order = detail::DMRGFrontendAccess::fiedler_order(
             result, pre.weights, opts.execution, &root_orders, ci_deas ? &entropies : nullptr);
+        measurement_detail::put_low_orbitals_first(opts.orbital_order, input.integrals);
+        for (auto& order : root_orders)
+            measurement_detail::put_low_orbitals_first(order, input.integrals);
         if (ci_deas)
             detail::DMRGFrontendAccess::set_ci_deas_pilot(opts, std::move(entropies), seconds());
         ordering_seconds = seconds();

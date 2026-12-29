@@ -257,6 +257,29 @@ TEST_CASE("constraint projector rejects constructible malformed storage and NaN 
         Catch::Matchers::StartsWith("constraint projector shape norm is nonfinite"));
 }
 
+TEST_CASE("a constraint of rounding size does not move the solution", "[vector-projection]") {
+    // The projection of a lower root of another symmetry: noise, here along the solution.
+    VectorOps ops;
+    const auto apply = [](const std::vector<double>& input, std::vector<double>& output) {
+        for (std::size_t i = 0U; i < input.size(); ++i)
+            output[i] = static_cast<double>(i + 1U) * input[i];
+    };
+    const auto lowest = [&](double norm) {
+        const std::array constraints{unit(4U, 0U, norm)};
+        const DenseProjector projector(std::vector<double>(4U, 0.0), constraints, ops);
+        const std::array start{std::vector<double>{0.5, 0.5, 0.5, 0.5}};
+        return vibemaquis::solver::davidson_lowest(
+                   std::span<const std::vector<double>>(start), apply,
+                   [](const auto& residual, double) { return residual; }, ops, params(20, 4U),
+                   projector)
+            .eigenvalues.front();
+    };
+    for (const double noise : {1.0e-15, 1.7e-14, 1.0e-12})
+        REQUIRE(lowest(noise) == Approx(1.0).margin(1.0e-10));
+    for (const double constraint : {1.0e-6, 1.0})
+        REQUIRE(lowest(constraint) == Approx(2.0).margin(1.0e-10));
+}
+
 TEST_CASE("MGS2 small-R SVD projector handles zero dependent and exhausted sets",
           "[vector-projection][rank][mgs2][svd][exhaustion][storage]") {
     VectorOps ops;
@@ -267,7 +290,7 @@ TEST_CASE("MGS2 small-R SVD projector handles zero dependent and exhausted sets"
     REQUIRE(empty_projector.rank() == 0U);
     REQUIRE(empty_projector.allowed_dimension() == 4U);
 
-    const double floor = vibemaquis::solver::constraint_absolute_tolerance;
+    const double floor = vibemaquis::solver::constraint_norm_tolerance;
     const std::array zero_and_boundary{std::vector<double>(4U, 0.0), unit(4U, 0U, floor)};
     const DenseProjector zero_projector(shape, zero_and_boundary, ops);
     REQUIRE(zero_projector.rank() == 0U);

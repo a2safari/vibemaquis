@@ -4,6 +4,7 @@
 #include "dmrg/backend/planning_backend.hpp"
 #include "dmrg/hamiltonian/model.hpp"
 #include "dmrg/measurement/dense_rdm_tensor_access.hpp"
+#include "dmrg/measurement/rdm_measurement.hpp"
 #include "dmrg/measurement/rdm_sweep.hpp"
 #include "dmrg/runtime/execution_guard.hpp"
 #include "dmrg/symmetry/point_group.hpp"
@@ -13,6 +14,7 @@
 #include "execution/lane_schedule.hpp"
 #include "execution/task_executor.hpp"
 #include "generic_contraction_oracle.hpp"
+#include "io/fcidump.hpp"
 #include "mpo.hpp"
 #include "vibemaquis/dmrg.hpp"
 #include "vibemaquis_dense_test_utils.hpp"
@@ -33,6 +35,7 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -758,6 +761,27 @@ TEST_CASE("degenerate zero-MI Fiedler recommendation preserves public result inv
     REQUIRE(order == std::vector<std::size_t>{0U, 1U, 2U});
     REQUIRE(std::all_of(mutual_info.values().begin(), mutual_info.values().end(),
                         [](double value) { return value == 0.0; }));
+}
+
+TEST_CASE("the exchange Fiedler order follows |(ij|ij)| and falls back to the hopping",
+          "[vibemaquis][fiedler]") {
+    const auto order = [](std::string_view integrals) {
+        return api::measurement_detail::exchange_fiedler_order(
+            api::dmrg_detail::parse_fcidump(std::string("&FCI NORB=4, NELEC=4, MS2=0 &END\n") +
+                                            std::string(integrals))
+                .integrals);
+    };
+    // Exchange, of either sign, couples the chain 1-3-0-2; stronger Coulomb integrals and hopping
+    // suggest others.
+    const std::string exchange = "0.2 2 4 2 4\n-0.25 4 1 4 1\n0.3 1 3 1 3\n0.9 1 1 2 2\n"
+                                 "0.9 3 3 4 4\n-2.0 1 2 0 0\n-2.0 3 4 0 0\n0.0 0 0 0 0\n";
+    // The end with the low orbital energy comes first.
+    REQUIRE(order(exchange + "-3.0 2 2 0 0\n") == std::vector<std::size_t>{1U, 3U, 0U, 2U});
+    REQUIRE(order(exchange + "-3.0 3 3 0 0\n") == std::vector<std::size_t>{2U, 0U, 3U, 1U});
+    // Without exchange (a Hubbard model) the hopping alone orders the orbitals.
+    REQUIRE(order("4.0 1 1 1 1\n4.0 2 2 2 2\n4.0 3 3 3 3\n4.0 4 4 4 4\n-3.0 2 2 0 0\n"
+                  "-1.0 2 4 0 0\n-1.1 4 1 0 0\n-1.2 1 3 0 0\n0.0 0 0 0 0\n") ==
+            std::vector<std::size_t>{1U, 3U, 0U, 2U});
 }
 
 TEST_CASE("transition RDMs match determinant expansions including padded bond shapes",

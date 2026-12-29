@@ -78,6 +78,8 @@ private:
     // The solve whose rows the sweep table printed last.
     std::optional<std::size_t> sweep_group_;
     bool timing_unavailable_printed_ = false;
+    // The pre-run's Fiedler order was printed, so the final summary leaves it out.
+    bool fiedler_order_printed_ = false;
     // Inside the extrapolation phase, whose sweeps `sweep` verbosity summarizes per point.
     bool extrapolating_ = false;
     bool warming_up_ = false;

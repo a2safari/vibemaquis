@@ -1379,7 +1379,7 @@ Source: derived in §7.5.\
 Code: `src/dmrg/run/root_projections.cpp` `Su2RootProjections::vectors`
 
 The current environments are orthonormal in the sense of (6.8)–(6.9). The overlap of two target multiplets is the reduced dot product by the same argument as (6.10), so $\langle\Phi_j|\Psi\rangle=v_j^{\mathsf T}\psi$. The constraint basis $Q$ is built in four steps:
-1. Normalize the $v_j$.
+1. Leave out every $v_j$ with $\lVert v_j\rVert\le10^{-9}$ and normalize the others. A normalized $\psi$ overlaps an omitted root by at most $\lVert v_j\rVert$, below the $10^{-8}$ allowed in the final check. For a root of another symmetry $v_j$ is only rounding error, and normalizing it would exclude an arbitrary direction, possibly the solution's.
 2. Run modified Gram–Schmidt twice.
 3. Take the SVD of the resulting factor $R$.
 4. Keep the left singular directions above the rank tolerance, where $n$ is the pair-basis dimension:
@@ -1387,7 +1387,7 @@ The current environments are orthonormal in the sense of (6.8)–(6.9). The over
 $$\sigma>\max\bigl(64\,\epsilon_{\rm mach},\ \max(n,J)\,\epsilon_{\rm mach}\,\sigma_{\max}\bigr),\qquad P=\mathbb 1-QQ^{\mathsf T}. \tag{7.7}$$
 
 Source: derived in §7.5.\
-Code: `src/solver/vector_projection.hpp` `OrthonormalConstraintProjector`, `constraint_absolute_tolerance`; `src/solver/davidson.hpp` `davidson_lowest`
+Code: `src/solver/vector_projection.hpp` `OrthonormalConstraintProjector`, `constraint_norm_tolerance`, `constraint_absolute_tolerance`; `src/solver/davidson.hpp` `davidson_lowest`
 
 $P$ is applied as two passes of Gram–Schmidt against $Q$. Because every basis vector and every image in (7.1) is projected, the solver diagonalizes $PHP$ on $\operatorname{range}P$. That is the Rayleigh–Ritz problem for $\min\langle\Psi|H|\Psi\rangle$ subject to $\langle\Phi_j|\Psi\rangle=0$ within the current two-site space.
 
@@ -1502,7 +1502,7 @@ Code: `src/dmrg/api/dmrg.cpp` `run_warnings`
 
 ### 9.1 Averaged mutual information
 
-`system.orbital_order = "fiedler"` orders the chain from a short pre-run (§9.3). Each root $k$ of the pre-run gives the half mutual information $I^{(k)}_{ij}$ of §10.4. The roots are averaged with the state-average weights $w_k$, or equal weights when none are given. The weights are scaled by their maximum first, so that summing them cannot overflow:
+`system.orbital_order = "fiedler"` orders the chain from a short pre-run (§9.4). Each root $k$ of the pre-run gives the half mutual information $I^{(k)}_{ij}$ of §10.4. The roots are averaged with the state-average weights $w_k$, or equal weights when none are given. The weights are scaled by their maximum first, so that summing them cannot overflow:
 
 $$\bar I_{ij}=\sum_k\hat w_k I^{(k)}_{ij},\qquad \hat w_k=\frac{w_k/w_{\max}}{\sum_l w_l/w_{\max}} . \tag{9.1}$$
 
@@ -1529,7 +1529,24 @@ $$f_i=\sum_{k\in\mathcal C}u_{k,a}\,u_{k,i},\qquad a=\arg\max_i\sum_{k\in\mathca
 Source: derived in §9.3. Convention: a tie-break that makes the order independent of the LAPACK provider.\
 Code: `src/dmrg/measurement/orb_q_info.cpp` `measurement_detail::fiedler_order`
 
-The pre-run has the same target as the main run, in input order, and the following settings:
+### 9.4 Pre-run
+
+At a low bond dimension the state, and so its mutual information, depends on the order of the chain. The pre-run therefore does not use the input order but the Fiedler order (§§9.2, 9.3) of the integrals, with $\bar I_{ij}$ replaced by
+
+$$K_{ij}=|(ij|ij)|+10^{-7}\,|h_{ij}| ,\qquad i\ne j . \tag{9.4}$$
+
+The exchange integral $(ij|ij)$ is the self-repulsion of the overlap density $\phi_i\phi_j$: it is large for orbitals that share a region of space. The hopping term is small enough only to break ties, and connects the graph where a model Hamiltonian has no exchange integrals.
+
+An order $o$ and its reverse are the same chain, but the first sweep runs left to right from a random state and can end far too high in energy if it starts among empty orbitals. The pre-run's order, the run's order and each root's reported order are therefore reversed if
+
+$$\sum_{s=0}^{L-1}\Bigl(s-\tfrac{L-1}{2}\Bigr)h_{o_so_s}<0 , \tag{9.5}$$
+
+that is, if the orbitals of low $h_{ii}$ are on the right. This replaces the sign $\varsigma$ of §9.3, which `OrbQInfo::fiedler_order` keeps.
+
+Source: Olivares-Amaya et al. 2015 [OA15], Eq. (3) (exchange integrals as weights). The hopping term and (9.5) are the project's conventions.\
+Code: `src/dmrg/measurement/orb_q_info.cpp` `measurement_detail::exchange_fiedler_order`, `measurement_detail::put_low_orbitals_first`
+
+The pre-run has the same target as the main run and the following settings:
 - bond dimension `min(system.fiedler_bond_dim, max(dmrg.bond_dims.max))`.
 - at most the first two `dmrg.sweeps.noise` entries;
 - no stability check, no warm-up and no extrapolation;
