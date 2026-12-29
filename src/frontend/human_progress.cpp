@@ -292,7 +292,7 @@ void HumanProgress::consume(const vibemaquis::ProgressEvent& event,
                 row("Root " + std::to_string(index) + ":", fiedler->root_orders[index]);
             row("Averaged:", fiedler->orbital_order);
         } else {
-            row("Orbital Order:", fiedler->orbital_order);
+            row("Mutual Info Order:", fiedler->orbital_order);
         }
         fiedler_order_printed_ = true;
         check_output();

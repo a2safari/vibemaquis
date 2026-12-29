@@ -1399,7 +1399,7 @@ TEST_CASE("human progress shows one root's Fiedler order once and none when quie
     config.verbosity = vm::frontend::Verbosity::sweep;
     REQUIRE(shown(one) == "\nFiedler ordering pre-run: 0.500 s\n"
                           "  Exchange Order:     [1, 2, 0]\n"
-                          "  Orbital Order:      [1, 0, 2]\n");
+                          "  Mutual Info Order:  [1, 0, 2]\n");
     REQUIRE(shown(two) == "\nFiedler ordering pre-run: 0.500 s\n"
                           "  Exchange Order:     [1, 2, 0]\n"
                           "  Root 0:             [1, 0, 2]\n"
